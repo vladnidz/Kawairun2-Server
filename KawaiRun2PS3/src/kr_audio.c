@@ -7,11 +7,35 @@
 #ifdef KR_ENABLE_AUDIO
 #include <SDL2/SDL.h>
 static SDL_AudioDeviceID g_dev = 0;
+static int g_out_freq = KR_AUDIO_SAMPLE_RATE;
+static int g_out_ch = 1;
 
 static void sdl_audio_cb(void *userdata, Uint8 *stream, int len) {
     KrAudioEngine *eng = (KrAudioEngine *)userdata;
-    int samples = len / (int)sizeof(int16_t);
-    kr_audio_mix_s16(eng, (int16_t *)stream, samples);
+    int total_samples = len / (int)sizeof(int16_t);
+    int frames = (g_out_ch == 2) ? (total_samples / 2) : total_samples;
+    if (frames <= 0) {
+        memset(stream, 0, (size_t)len);
+        return;
+    }
+    int16_t tmp[512];
+    int16_t *dst = (int16_t *)stream;
+    int done = 0;
+    while (done < frames) {
+        int chunk = frames - done;
+        if (chunk > 512) chunk = 512;
+        kr_audio_mix_s16(eng, tmp, chunk);
+        if (g_out_ch == 2) {
+            for (int i = 0; i < chunk; i++) {
+                dst[(done + i) * 2]     = tmp[i];
+                dst[(done + i) * 2 + 1] = tmp[i];
+            }
+        } else {
+            memcpy(dst + done, tmp, (size_t)chunk * sizeof(int16_t));
+        }
+        done += chunk;
+    }
+    (void)g_out_freq;
 }
 #endif
 
@@ -219,14 +243,16 @@ int kr_audio_start_sdl(KrAudioEngine *eng) {
 #ifdef KR_ENABLE_AUDIO
     SDL_AudioSpec want, have;
     memset(&want, 0, sizeof(want));
-    want.freq = KR_AUDIO_SAMPLE_RATE;
+    want.freq = 48000;
     want.format = AUDIO_S16SYS;
-    want.channels = 1;
-    want.samples = 512;
+    want.channels = 2;
+    want.samples = 1024;
     want.callback = sdl_audio_cb;
     want.userdata = eng;
     g_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
     if (g_dev == 0) return -1;
+    g_out_freq = have.freq;
+    g_out_ch = have.channels;
     SDL_PauseAudioDevice(g_dev, 0);
     return 0;
 #else

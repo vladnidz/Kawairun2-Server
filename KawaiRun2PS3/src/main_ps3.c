@@ -112,16 +112,31 @@ static const uint8_t FONT_5X7[64][5] = {
     {0x40,0x40,0x40,0x40,0x40}  /* _ */
 };
 
+/* Fast single-texture software framebuffer (1 RSX draw call/frame, zero stall) */
+static uint32_t g_fb[KR_SCREEN_W * KR_SCREEN_H];
+
 static void draw_rect(SDL_Renderer *r, int x, int y, int w, int h,
                       uint8_t cr, uint8_t cg, uint8_t cb, uint8_t ca) {
-    SDL_Rect rc = { x, y, w, h };
-    SDL_SetRenderDrawColor(r, cr, cg, cb, ca);
-    SDL_RenderFillRect(r, &rc);
+    (void)r; (void)ca;
+    if (w <= 0 || h <= 0) return;
+    int x0 = x < 0 ? 0 : x;
+    int y0 = y < 0 ? 0 : y;
+    int x1 = x + w; if (x1 > KR_SCREEN_W) x1 = KR_SCREEN_W;
+    int y1 = y + h; if (y1 > KR_SCREEN_H) y1 = KR_SCREEN_H;
+    if (x0 >= x1 || y0 >= y1) return;
+    uint32_t col = 0xFF000000u | ((uint32_t)cr << 16) | ((uint32_t)cg << 8) | (uint32_t)cb;
+    for (int py = y0; py < y1; py++) {
+        uint32_t *row = g_fb + py * KR_SCREEN_W;
+        for (int px = x0; px < x1; px++) {
+            row[px] = col;
+        }
+    }
 }
 
 static void draw_text(SDL_Renderer *r, int x, int y, int scale, const char *s,
                       uint8_t cr, uint8_t cg, uint8_t cb) {
-    SDL_SetRenderDrawColor(r, cr, cg, cb, 255);
+    (void)r;
+    if (scale <= 0 || !s) return;
     int cx = x;
     for (const char *p = s; *p; p++) {
         unsigned char ch = (unsigned char)toupper((unsigned char)*p);
@@ -134,8 +149,7 @@ static void draw_text(SDL_Renderer *r, int x, int y, int scale, const char *s,
             uint8_t bits = col[i];
             for (int j = 0; j < 7; j++) {
                 if (bits & (1u << j)) {
-                    SDL_Rect px = { cx + i * scale, y + j * scale, scale, scale };
-                    SDL_RenderFillRect(r, &px);
+                    draw_rect(NULL, cx + i * scale, y + j * scale, scale, scale, cr, cg, cb, 255);
                 }
             }
         }
@@ -704,7 +718,17 @@ int main(int argc, char **argv) {
         SDL_Quit();
         return 1;
     }
-    log_msg("[KR2] 720p SDL2 renderer ready");
+    SDL_Texture *fb_tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888,
+                                            SDL_TEXTUREACCESS_STREAMING,
+                                            KR_SCREEN_W, KR_SCREEN_H);
+    if (!fb_tex) {
+        log_msg("[KR2] Framebuffer texture failed");
+        SDL_DestroyRenderer(ren);
+        SDL_DestroyWindow(win);
+        SDL_Quit();
+        return 1;
+    }
+    log_msg("[KR2] 720p SDL2 renderer & fb_tex ready");
 
     KrInputSystem input;
     KrMenu menu;
@@ -740,6 +764,7 @@ int main(int argc, char **argv) {
     int skin_sel = 0;
     int match_recorded = 0;
     int death_sent = 0;
+    int first_frame_logged = 0;
     char auth_user[32] = "";
     char save_msg[64] = "";
     if (load_rc == 1) snprintf(save_msg, sizeof(save_msg), "RECOVERED FROM BACKUP (.BAK)");
@@ -1090,7 +1115,16 @@ int main(int argc, char **argv) {
         }
         prev_screen = menu.screen;
 
+        if (!first_frame_logged) {
+            log_msg("[KR2] Frame 1 uploading");
+        }
+        SDL_UpdateTexture(fb_tex, NULL, g_fb, KR_SCREEN_W * (int)sizeof(uint32_t));
+        SDL_RenderCopy(ren, fb_tex, NULL, NULL);
         SDL_RenderPresent(ren);
+        if (!first_frame_logged) {
+            log_msg("[KR2] Frame 1 presented OK");
+            first_frame_logged = 1;
+        }
         SDL_Delay(16);
     }
 
@@ -1099,6 +1133,7 @@ int main(int argc, char **argv) {
     kr_sfs_client_disconnect(&sfs);
 
     log_msg("[KR2] Clean exit");
+    SDL_DestroyTexture(fb_tex);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();
