@@ -3,8 +3,12 @@
 
 #include <stdint.h>
 
-#define KR_SAVE_PATH "/dev_hdd0/game/KR2P00001/USRDIR/save.cfg"
-#define KR_SKIN_COUNT 6
+#define KR_SAVE_DIR      "/dev_hdd0/game/KR2P00001/USRDIR"
+#define KR_SAVE_PATH     KR_SAVE_DIR "/save.cfg"
+#define KR_SAVE_BAK_PATH KR_SAVE_DIR "/save.cfg.bak"
+#define KR_SAVE_TMP_PATH KR_SAVE_DIR "/save.cfg.tmp"
+#define KR_SAVE_VERSION  2
+#define KR_SKIN_COUNT    6
 
 typedef struct {
     const char *name;
@@ -14,20 +18,31 @@ typedef struct {
 } KrSkinDef;
 
 typedef struct {
+    int version;
     char username[32];
     int total_coins;
     int best_distance;
+    int highest_biome;      /* 0=Village .. 4=Ruins */
     int matches_played;
     int wins;
     int losses;
+    int total_jumps;
     int equipped_skin;      /* 0..KR_SKIN_COUNT-1 */
     uint32_t unlocked_mask; /* bit i = skin i unlocked */
+    int audio_muted;
+    uint32_t checksum;      /* simple FNV-1a integrity check */
+    int recovered_from_bak; /* 1 if loaded from .bak fallback */
 } KrSaveData;
 
 void kr_save_init(KrSaveData *s);
+uint32_t kr_save_compute_checksum(const KrSaveData *s);
+/* Loads primary path, falling back to bak_path if missing/corrupt */
+int  kr_save_load_safe(KrSaveData *s, const char *path, const char *bak_path);
 int  kr_save_load(KrSaveData *s, const char *path);
+/* Atomic write: writes tmp -> backs up existing -> renames tmp into place */
+int  kr_save_write_atomic(const KrSaveData *s, const char *path, const char *bak_path);
 int  kr_save_write(const KrSaveData *s, const char *path);
-void kr_save_record_match(KrSaveData *s, int coins_earned, int distance, int won);
+void kr_save_record_match(KrSaveData *s, int coins_earned, int distance, int biome_idx, int jumps, int won);
 int  kr_save_buy_or_equip_skin(KrSaveData *s, int skin_idx);
 const KrSkinDef *kr_skin_get(int idx);
 

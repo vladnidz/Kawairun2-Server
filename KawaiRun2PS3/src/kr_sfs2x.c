@@ -643,6 +643,20 @@ int kr_sfs_client_send_death(KrSfsClient *c) {
 #endif
 }
 
+int kr_sfs_client_connect_auth(KrSfsClient *c, const char *host, int port,
+                               const char *user, const char *pass) {
+    if (!c) return -1;
+    snprintf(c->login_user, sizeof(c->login_user), "%.31s", user ? user : "");
+    snprintf(c->login_pass, sizeof(c->login_pass), "%.47s", pass ? pass : "");
+    return kr_sfs_client_connect(c, host, port);
+}
+
+int kr_sfs_client_send_save_sync(KrSfsClient *c) {
+    int rc = kr_sfs_client_send_cmd(c, "AskStats");
+    kr_sfs_client_send_cmd(c, "SaveRequest");
+    return rc;
+}
+
 int kr_sfs_client_send_keepalive(KrSfsClient *c) {
     return kr_sfs_client_send_cmd(c, "DONTKICKMEOUT");
 }
@@ -695,7 +709,8 @@ int kr_sfs_client_poll(KrSfsClient *c, KrSfsEvent *out_evt) {
             snprintf(c->session_token, sizeof(c->session_token), "%s", out_evt->str);
             c->state = KR_NET_LOGGING_IN;
             uint8_t pkt[512];
-            size_t n = kr_sfs_build_login(pkt, sizeof(pkt), "", "",
+            size_t n = kr_sfs_build_login(pkt, sizeof(pkt),
+                                          c->login_user, c->login_pass,
                                           KR_SERVER_ZONE, KR_CLIENT_VERSION);
             if (n > 0) send_all(c->sock, pkt, n);
             snprintf(c->status, sizeof(c->status), "LOGGING IN TO %s...", KR_SERVER_ZONE);

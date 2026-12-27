@@ -117,6 +117,8 @@ typedef struct {
     int sock;
     KrNetState state;
     char username[32];
+    char login_user[32];
+    char login_pass[48];
     char session_token[48];
     char room_name[48];
     char status[96];
@@ -135,8 +137,11 @@ typedef struct {
 
 void kr_sfs_client_init(KrSfsClient *c);
 int  kr_sfs_client_connect(KrSfsClient *c, const char *host, int port);
+int  kr_sfs_client_connect_auth(KrSfsClient *c, const char *host, int port,
+                                const char *user, const char *pass);
 void kr_sfs_client_disconnect(KrSfsClient *c);
 int  kr_sfs_client_send_cmd(KrSfsClient *c, const char *cmd);
+int  kr_sfs_client_send_save_sync(KrSfsClient *c);
 int  kr_sfs_client_send_death(KrSfsClient *c);
 int  kr_sfs_client_send_keepalive(KrSfsClient *c);
 int  kr_sfs_client_join_room(KrSfsClient *c, const char *room_name);

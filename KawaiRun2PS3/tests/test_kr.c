@@ -203,8 +203,9 @@ static void test_osk_and_save(void) {
 
     KrSaveData sv;
     kr_save_init(&sv);
-    kr_save_record_match(&sv, 30, 1800, 1);
+    kr_save_record_match(&sv, 30, 1800, 2, 14, 1);
     assert(sv.total_coins == 30 && sv.best_distance == 1800 && sv.wins == 1);
+    assert(sv.highest_biome == 2 && sv.total_jumps == 14);
     /* Buy skin 1 (cost 25) */
     assert(kr_save_buy_or_equip_skin(&sv, 1) == 2);
     assert(sv.total_coins == 5 && sv.equipped_skin == 1);
@@ -212,6 +213,31 @@ static void test_osk_and_save(void) {
     assert(kr_save_buy_or_equip_skin(&sv, 0) == 1);
     /* Cannot afford skin 2 (cost 50) */
     assert(kr_save_buy_or_equip_skin(&sv, 2) == 0);
+
+    /* Atomic save + backup + checksum corruption recovery test */
+    const char *p_main = "/tmp/kr_test_save.cfg";
+    const char *p_bak  = "/tmp/kr_test_save.cfg.bak";
+    remove(p_main); remove(p_bak);
+    assert(kr_save_write_atomic(&sv, p_main, p_bak) == 0);
+    /* Second write creates .bak backup of first save */
+    sv.total_coins = 99;
+    sv.checksum = kr_save_compute_checksum(&sv);
+    assert(kr_save_write_atomic(&sv, p_main, p_bak) == 0);
+
+    KrSaveData ld;
+    kr_save_init(&ld);
+    assert(kr_save_load_safe(&ld, p_main, p_bak) == 0);
+    assert(ld.total_coins == 99 && ld.best_distance == 1800 && ld.highest_biome == 2);
+
+    /* Corrupt primary file -> must auto-recover from .bak (coins == 5) */
+    FILE *cf = fopen(p_main, "w");
+    assert(cf != NULL);
+    fprintf(cf, "coins=999999\nchecksum=12345\n");
+    fclose(cf);
+    kr_save_init(&ld);
+    assert(kr_save_load_safe(&ld, p_main, p_bak) == 1);
+    assert(ld.recovered_from_bak == 1 && ld.total_coins == 5);
+    remove(p_main); remove(p_bak);
     printf("PASS: test_osk_and_save\n");
 }
 
@@ -222,6 +248,6 @@ int main(void) {
     test_sfs2x_codec();
     test_audio_and_uservars();
     test_osk_and_save();
-    printf("ALL KR2 PS3 v0.4.0 TESTS PASSED\n");
+    printf("ALL KR2 PS3 v0.5.0 TESTS PASSED\n");
     return 0;
 }
