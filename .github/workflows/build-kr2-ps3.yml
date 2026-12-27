@@ -20,7 +20,7 @@ jobs:
       - name: Run host C99 unit tests
         run: |
           cd KawaiRun2PS3
-          gcc -Wall -Wextra -Werror -O2 -std=c99 -Iinclude tests/test_kr.c src/kr_input.c src/kr_sim.c src/kr_menu.c src/kr_sfs2x.c src/kr_audio.c -lm -o /tmp/test_kr
+          gcc -Wall -Wextra -Werror -O2 -std=c99 -Iinclude tests/test_kr.c src/kr_input.c src/kr_sim.c src/kr_menu.c src/kr_sfs2x.c src/kr_audio.c src/kr_osk.c src/kr_save.c -lm -o /tmp/test_kr
           /tmp/test_kr
 
       - name: Build ELF, SELF & NPDRM PKG
@@ -33,7 +33,7 @@ jobs:
       - name: Upload PS3 artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: kawairun2-ps3-v030
+          name: kawairun2-ps3-v040
           path: |
             KawaiRun2PS3/*.elf
             KawaiRun2PS3/*.self

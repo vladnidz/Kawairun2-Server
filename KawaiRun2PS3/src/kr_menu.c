@@ -20,7 +20,9 @@ const char *kr_main_menu_label(int idx) {
     static const char *labels[KR_MAIN_ITEM_COUNT] = {
         "PLAY LOCAL 2 PLAYERS (DS3 #1 + #2)",
         "PLAY SOLO RUN",
-        "ONLINE MULTIPLAYER (SFS2X TCP)",
+        "ONLINE MULTIPLAYER (1V1 / 2V2 / PRIVATE)",
+        "SKIN STORE & CUSTOMIZE",
+        "PROFILE & STATS",
         "CONTROLS & BUTTON MAPPING",
         "ABOUT / PORT INFO"
     };
@@ -63,6 +65,12 @@ void kr_menu_update(KrMenu *m, KrInputSystem *input) {
                     break;
                 case KR_MAIN_ONLINE_SFS2X:
                     m->screen = KR_SCREEN_ONLINE_LOBBY;
+                    break;
+                case KR_MAIN_SKIN_STORE:
+                    m->screen = KR_SCREEN_SKIN_STORE;
+                    break;
+                case KR_MAIN_PROFILE:
+                    m->screen = KR_SCREEN_PROFILE;
                     break;
                 case KR_MAIN_CONTROLS:
                     m->screen = KR_SCREEN_CONTROLS;

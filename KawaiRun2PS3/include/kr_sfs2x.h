@@ -137,6 +137,8 @@ void kr_sfs_client_init(KrSfsClient *c);
 int  kr_sfs_client_connect(KrSfsClient *c, const char *host, int port);
 void kr_sfs_client_disconnect(KrSfsClient *c);
 int  kr_sfs_client_send_cmd(KrSfsClient *c, const char *cmd);
+int  kr_sfs_client_send_death(KrSfsClient *c);
+int  kr_sfs_client_send_keepalive(KrSfsClient *c);
 int  kr_sfs_client_join_room(KrSfsClient *c, const char *room_name);
 int  kr_sfs_client_poll(KrSfsClient *c, KrSfsEvent *out_evt);
 

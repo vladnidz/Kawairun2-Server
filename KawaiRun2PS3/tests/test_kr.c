@@ -5,6 +5,8 @@
 #include "kr_audio.h"
 #include "kr_input.h"
 #include "kr_menu.h"
+#include "kr_osk.h"
+#include "kr_save.h"
 #include "kr_sfs2x.h"
 #include "kr_sim.h"
 
@@ -84,7 +86,7 @@ static void test_menu_and_remapper(void) {
     kr_input_init(&sys);
     kr_menu_init(&menu);
 
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < KR_MAIN_CONTROLS; i++) {
         KrRawPad p = { .connected = 1, .buttons_mask = (1u << KR_BTN_DOWN) };
         kr_input_update(&sys, 0, &p);
         kr_menu_update(&menu, &sys);
@@ -185,12 +187,41 @@ static void test_audio_and_uservars(void) {
     printf("PASS: test_audio_and_uservars\n");
 }
 
+static void test_osk_and_save(void) {
+    KrOsk osk;
+    kr_osk_init(&osk);
+    kr_osk_open(&osk, KR_OSK_PURPOSE_ROOM_CODE, "ROOM", NULL);
+    assert(osk.open == 1);
+    kr_osk_update(&osk, (1u << KR_BTN_CROSS)); /* 'q' */
+    kr_osk_update(&osk, (1u << KR_BTN_RIGHT));
+    kr_osk_update(&osk, (1u << KR_BTN_CROSS)); /* 'w' */
+    assert(strcmp(osk.text, "qw") == 0);
+    kr_osk_update(&osk, (1u << KR_BTN_SQUARE)); /* backspace */
+    assert(strcmp(osk.text, "q") == 0);
+    assert(kr_osk_update(&osk, (1u << KR_BTN_START)) == 1);
+    assert(osk.accepted == 1 && osk.open == 0);
+
+    KrSaveData sv;
+    kr_save_init(&sv);
+    kr_save_record_match(&sv, 30, 1800, 1);
+    assert(sv.total_coins == 30 && sv.best_distance == 1800 && sv.wins == 1);
+    /* Buy skin 1 (cost 25) */
+    assert(kr_save_buy_or_equip_skin(&sv, 1) == 2);
+    assert(sv.total_coins == 5 && sv.equipped_skin == 1);
+    /* Re-equip skin 0 (owned) */
+    assert(kr_save_buy_or_equip_skin(&sv, 0) == 1);
+    /* Cannot afford skin 2 (cost 50) */
+    assert(kr_save_buy_or_equip_skin(&sv, 2) == 0);
+    printf("PASS: test_osk_and_save\n");
+}
+
 int main(void) {
     test_server_sync_and_biomes();
     test_input_defaults_and_swap();
     test_menu_and_remapper();
     test_sfs2x_codec();
     test_audio_and_uservars();
-    printf("ALL KR2 PS3 v0.3.0 TESTS PASSED\n");
+    test_osk_and_save();
+    printf("ALL KR2 PS3 v0.4.0 TESTS PASSED\n");
     return 0;
 }

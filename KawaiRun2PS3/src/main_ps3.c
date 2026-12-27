@@ -21,6 +21,8 @@
 #include "kr_config.h"
 #include "kr_input.h"
 #include "kr_menu.h"
+#include "kr_osk.h"
+#include "kr_save.h"
 #include "kr_sfs2x.h"
 #include "kr_sim.h"
 
@@ -284,11 +286,11 @@ static const KrBiomePalette BIOMES[KR_BIOME_COUNT] = {
     /* RUINS   */ { 46, 74,  82,  74, 116, 118,  92, 136, 124, 128, 174, 148,  64, 58, 46, 172, 188, 122 }
 };
 
-static void draw_runner(SDL_Renderer *r, const KrRunner *ru, int idx) {
+static void draw_runner(SDL_Renderer *r, const KrRunner *ru, int idx, const KrSaveData *save) {
     int rx = (int)ru->x;
-    uint8_t cr = (idx == 0) ?  68 : 255;
-    uint8_t cg = (idx == 0) ? 220 : 118;
-    uint8_t cb = (idx == 0) ? 255 : 175;
+    const KrSkinDef *sk = (idx == 0 && save) ? kr_skin_get(save->equipped_skin) : kr_skin_get(idx == 0 ? 0 : 1);
+    uint8_t cr = sk->body_r, cg = sk->body_g, cb = sk->body_b;
+    uint8_t br = sk->band_r, bg = sk->band_g, bb = sk->band_b;
     const char *lbl = (idx == 0) ? "P1" : "P2";
 
     if (!ru->alive) {
@@ -300,7 +302,7 @@ static void draw_runner(SDL_Renderer *r, const KrRunner *ru, int idx) {
         int ry = (int)ru->y - 34;
         draw_rect(r, rx - 4, ry + 8, 44, 18, cr, cg, cb, 255);
         draw_rect(r, rx + 26, ry, 18, 18, 255, 224, 189, 255);
-        draw_rect(r, rx + 24, ry + 2, 22, 4, (idx == 0) ? 255 : 80, 90, (idx == 0) ? 70 : 255, 255);
+        draw_rect(r, rx + 24, ry + 2, 22, 4, br, bg, bb, 255);
         draw_text(r, rx + 6, ry - 20, 2, lbl, cr, cg, cb);
         return;
     }
@@ -314,14 +316,14 @@ static void draw_runner(SDL_Renderer *r, const KrRunner *ru, int idx) {
     draw_rect(r, rx + 4, ry + 22, 28, 28, cr, cg, cb, 255);
     /* Head + headband */
     draw_rect(r, rx + 6, ry, 24, 22, 255, 224, 189, 255);
-    draw_rect(r, rx + 4, ry + 4, 28, 5, (idx == 0) ? 255 : 90, 92, (idx == 0) ? 72 : 255, 255);
-    draw_rect(r, rx - 6, ry + 6, 10, 4, (idx == 0) ? 255 : 90, 92, (idx == 0) ? 72 : 255, 255);
+    draw_rect(r, rx + 4, ry + 4, 28, 5, br, bg, bb, 255);
+    draw_rect(r, rx - 6, ry + 6, 10, 4, br, bg, bb, 255);
     /* Eye */
     draw_rect(r, rx + 22, ry + 11, 4, 4, 20, 20, 28, 255);
     draw_text(r, rx + 6, ry - 20, 2, lbl, cr, cg, cb);
 }
 
-static void render_game(SDL_Renderer *r, const KrSim *sim, const KrInputSystem *input) {
+static void render_game(SDL_Renderer *r, const KrSim *sim, const KrInputSystem *input, const KrSaveData *save) {
     const KrBiomePalette *bp = &BIOMES[sim->biome % KR_BIOME_COUNT];
     draw_rect(r, 0, 0, KR_SCREEN_W, 560, bp->sky_r, bp->sky_g, bp->sky_b, 255);
     draw_rect(r, 0, 260, KR_SCREEN_W, 300, bp->mid_r, bp->mid_g, bp->mid_b, 255);
@@ -424,7 +426,7 @@ static void render_game(SDL_Renderer *r, const KrSim *sim, const KrInputSystem *
         } else if (ru->shield_charges > 0) {
             draw_rect(r, (int)ru->x - 6, (int)ru->y - rh - 4, 48, rh + 8, 90, 210, 255, 255);
         }
-        draw_runner(r, ru, i);
+        draw_runner(r, ru, i, save);
     }
 
     /* Countdown overlay (3-2-1) */
@@ -484,11 +486,77 @@ static void render_online_lobby(SDL_Renderer *r, const KrInputSystem *input, con
     draw_text(r, 130, 286, 2, l2, 120, 255, 170);
     draw_text(r, 130, 340, 2, l3, 255, 235, 180);
 
-    draw_text(r, 130, 430, 2, "CROSS (X)    : CONNECT & LOGIN AS GUEST", 230, 235, 245);
-    draw_text(r, 130, 468, 2, "SQUARE ([])  : FIND PARTNER / CANCEL QUEUE", 230, 235, 245);
-    draw_text(r, 130, 506, 2, "TRIANGLE (^) : CREATE PRIVATE ROOM", 230, 235, 245);
-    draw_text(r, 130, 544, 2, "START        : SEND ADDREADY (START SYNCED RACE)", 230, 235, 245);
+    draw_text(r, 130, 412, 2, "CROSS (X)    : CONNECT & LOGIN AS GUEST", 230, 235, 245);
+    draw_text(r, 130, 446, 2, "SQUARE ([])  : FIND 1V1 MATCH / CANCEL", 230, 235, 245);
+    draw_text(r, 130, 480, 2, "TRIANGLE (^) : FIND 2V2 TAG TEAM / CANCEL", 230, 235, 245);
+    draw_text(r, 130, 514, 2, "L1 / R1      : CREATE / JOIN PRIVATE ROOM (OSK)", 230, 235, 245);
+    draw_text(r, 130, 548, 2, "START        : ADDREADY (START SYNCED RACE)", 230, 235, 245);
     draw_text(r, 130, 582, 2, "CIRCLE (O)   : DISCONNECT & BACK", 255, 195, 120);
+}
+
+static void render_skin_store(SDL_Renderer *r, const KrInputSystem *input, const KrSaveData *save, int sel) {
+    draw_rect(r, 0, 0, KR_SCREEN_W, KR_SCREEN_H, 16, 18, 32, 255);
+    render_header(r, input);
+    char hdr[96];
+    snprintf(hdr, sizeof(hdr), "SKIN STORE   COINS: %d", save->total_coins);
+    draw_text(r, 60, 100, 3, hdr, 255, 220, 90);
+    for (int i = 0; i < KR_SKIN_COUNT; i++) {
+        const KrSkinDef *sk = kr_skin_get(i);
+        int y = 166 + i * 74;
+        int is_sel = (i == sel);
+        int owned = (save->unlocked_mask & (1u << (uint32_t)i)) != 0;
+        int eq = (save->equipped_skin == i);
+        draw_rect(r, 80, y - 6, 1120, 58, is_sel ? 62 : 28, is_sel ? 78 : 32, is_sel ? 128 : 54, 255);
+        draw_rect(r, 104, y + 6, 36, 36, sk->body_r, sk->body_g, sk->body_b, 255);
+        draw_rect(r, 104, y + 6, 36, 8, sk->band_r, sk->band_g, sk->band_b, 255);
+        draw_text(r, 164, y + 14, 3, sk->name, 245, 245, 255);
+        char st[48];
+        if (eq) snprintf(st, sizeof(st), "EQUIPPED");
+        else if (owned) snprintf(st, sizeof(st), "OWNED (X=EQUIP)");
+        else snprintf(st, sizeof(st), "%d COINS (X=BUY)", sk->cost);
+        draw_text(r, 820, y + 18, 2, st, eq ? 120 : (owned ? 180 : 255), eq ? 255 : (owned ? 235 : 210), 120);
+    }
+    draw_text(r, 60, 668, 2, "UP/DOWN: BROWSE   X: BUY/EQUIP   O: BACK", 190, 200, 225);
+}
+
+static void render_profile(SDL_Renderer *r, const KrInputSystem *input, const KrSaveData *save) {
+    draw_rect(r, 0, 0, KR_SCREEN_W, KR_SCREEN_H, 16, 18, 32, 255);
+    render_header(r, input);
+    draw_rect(r, 90, 128, 1100, 490, 26, 30, 52, 255);
+    draw_text(r, 130, 160, 3, "PROFILE & STATS", 255, 220, 110);
+    char buf[128];
+    snprintf(buf, sizeof(buf), "PLAYER       : %s", save->username[0] ? save->username : "GUEST_PS3");
+    draw_text(r, 130, 232, 2, buf, 225, 235, 250);
+    snprintf(buf, sizeof(buf), "EQUIPPED SKIN: %s", kr_skin_get(save->equipped_skin)->name);
+    draw_text(r, 130, 276, 2, buf, 180, 235, 255);
+    snprintf(buf, sizeof(buf), "TOTAL COINS  : %d", save->total_coins);
+    draw_text(r, 130, 320, 2, buf, 255, 220, 90);
+    snprintf(buf, sizeof(buf), "BEST DISTANCE: %d M", save->best_distance);
+    draw_text(r, 130, 364, 2, buf, 120, 255, 170);
+    snprintf(buf, sizeof(buf), "MATCHES      : %d  (W:%d  L:%d)", save->matches_played, save->wins, save->losses);
+    draw_text(r, 130, 408, 2, buf, 225, 235, 250);
+    draw_text(r, 130, 500, 2, "SAVED AT: /DEV_HDD0/GAME/KR2P00001/USRDIR/SAVE.CFG", 170, 190, 220);
+    draw_text(r, 130, 560, 2, "CIRCLE (O): BACK TO MENU", 255, 195, 120);
+}
+
+static void render_osk_overlay(SDL_Renderer *r, const KrOsk *osk) {
+    draw_rect(r, 140, 110, 1000, 500, 16, 20, 38, 245);
+    draw_rect(r, 140, 110, 1000, 4, 255, 185, 64, 255);
+    draw_text(r, 180, 138, 3, osk->title, 255, 220, 110);
+    draw_rect(r, 180, 196, 920, 54, 34, 42, 72, 255);
+    draw_text(r, 200, 212, 3, osk->text[0] ? osk->text : "_", 255, 255, 255);
+
+    for (int row = 0; row < KR_OSK_ROWS; row++) {
+        for (int col = 0; col < KR_OSK_COLS; col++) {
+            int kx = 180 + col * 92;
+            int ky = 282 + row * 68;
+            int sel = (row == osk->row && col == osk->col);
+            draw_rect(r, kx, ky, 80, 54, sel ? 96 : 36, sel ? 132 : 44, sel ? 205 : 74, 255);
+            char ks[2] = { kr_osk_key_at(osk, row, col), '\0' };
+            draw_text(r, kx + 30, ky + 14, 3, ks, sel ? 255 : 225, sel ? 245 : 230, sel ? 160 : 245);
+        }
+    }
+    draw_text(r, 180, 566, 2, "X:TYPE  []:BKSP  ^:CAPS  START:OK  O:CANCEL", 190, 205, 230);
 }
 
 static void render_info_screen(SDL_Renderer *r, const KrInputSystem *input,
@@ -536,6 +604,8 @@ int main(int argc, char **argv) {
     KrSim sim;
     KrSfsClient sfs;
     KrAudioEngine audio;
+    KrSaveData save;
+    KrOsk osk;
     kr_input_init(&input);
     kr_input_load_cfg(&input, KR_CFG_PATH);
     kr_menu_init(&menu);
@@ -543,25 +613,48 @@ int main(int argc, char **argv) {
     kr_sfs_client_init(&sfs);
     kr_audio_init(&audio);
     kr_audio_start_sdl(&audio);
-    log_msg("[KR2] Audio synthesizer started");
+    kr_save_init(&save);
+    kr_save_load(&save, KR_SAVE_PATH);
+    kr_osk_init(&osk);
+    log_msg("[KR2] Audio, save & OSK ready");
 
     KrScreen prev_screen = menu.screen;
     u32 last_ticks = SDL_GetTicks();
+    u32 last_keepalive = last_ticks;
     int cur_x = KR_SCREEN_W / 2, cur_y = KR_SCREEN_H / 2;
+    int skin_sel = 0;
+    int match_recorded = 0;
+    int death_sent = 0;
 
     while (g_running) {
         sysUtilCheckCallback();
 
+        u32 now = SDL_GetTicks();
+        float dt_ms = (float)(now - last_ticks);
+        last_ticks = now;
+
+        /* Periodic SFS2X keepalive (every 25s) */
+        if (sfs.state >= KR_NET_LOBBY && sfs.state <= KR_NET_IN_ROOM &&
+            (now - last_keepalive) > 25000) {
+            kr_sfs_client_send_keepalive(&sfs);
+            last_keepalive = now;
+        }
+
         /* Poll live SFS2X TCP events whenever connected */
         KrSfsEvent sevt;
         while (kr_sfs_client_poll(&sfs, &sevt)) {
-            if (sevt.type == KR_SFS_EVT_ADD_READY) {
+            if (sevt.type == KR_SFS_EVT_LOGIN_OK && sevt.str[0]) {
+                snprintf(save.username, sizeof(save.username), "%s", sevt.str);
+                kr_save_write(&save, KR_SAVE_PATH);
+            } else if (sevt.type == KR_SFS_EVT_ADD_READY) {
                 kr_sim_init(&sim, 1);
                 if (sfs.has_randoms) {
                     kr_sim_seed_randoms(&sim, sfs.last_randoms, KR_RANDOMS_COUNT);
                 }
                 sim.online_synced = 1;
                 sim.countdown_timer = 0.0f;
+                match_recorded = 0;
+                death_sent = 0;
                 menu.screen = KR_SCREEN_LOCAL_2P;
                 kr_audio_play(&audio, KR_SFX_GO);
                 log_msg("[KR2] Online match started via AddReady");
@@ -575,7 +668,13 @@ int main(int argc, char **argv) {
             } else if (sevt.type == KR_SFS_EVT_RESULTS && sim.online_synced) {
                 snprintf(sim.online_result, sizeof(sim.online_result), "%s", sevt.str);
                 sim.game_ended = 1;
-                kr_audio_play(&audio, strcmp(sevt.str, "win") == 0 ? KR_SFX_WIN : KR_SFX_LOSE);
+                int won = (strcmp(sevt.str, "win") == 0) ? 1 : 0;
+                if (!match_recorded) {
+                    kr_save_record_match(&save, sim.runners[0].coins, (int)(sim.current_x / 10.0f), won);
+                    kr_save_write(&save, KR_SAVE_PATH);
+                    match_recorded = 1;
+                }
+                kr_audio_play(&audio, won ? KR_SFX_WIN : KR_SFX_LOSE);
             }
         }
 
@@ -602,13 +701,19 @@ int main(int argc, char **argv) {
             if (cur_y > KR_SCREEN_H - 8) cur_y = KR_SCREEN_H - 8;
         }
 
-        u32 now = SDL_GetTicks();
-        float dt_ms = (float)(now - last_ticks);
-        last_ticks = now;
-
-        if (menu.screen == KR_SCREEN_LOCAL_2P) {
+        if (osk.open) {
+            int ores = kr_osk_update(&osk, input.state[0].pressed_btn);
+            if (ores == 1 && osk.purpose == KR_OSK_PURPOSE_ROOM_CODE && osk.text[0]) {
+                kr_sfs_client_join_room(&sfs, osk.text);
+                kr_audio_play(&audio, KR_SFX_MENU_OK);
+            } else if (ores != 0) {
+                kr_audio_play(&audio, KR_SFX_MENU_MOVE);
+            }
+        } else if (menu.screen == KR_SCREEN_LOCAL_2P) {
             if (prev_screen != KR_SCREEN_LOCAL_2P && !sim.online_synced) {
                 kr_sim_init(&sim, (menu.main_sel == KR_MAIN_PLAY_SOLO) ? 1 : 2);
+                match_recorded = 0;
+                death_sent = 0;
             }
             uint32_t p1_btn = input.state[0].pressed_btn;
             if (p1_btn & (1u << KR_BTN_START)) {
@@ -624,6 +729,8 @@ int main(int argc, char **argv) {
                     kr_sfs_client_send_cmd(&sfs, "RestartGame");
                 }
                 kr_sim_reset_match(&sim);
+                match_recorded = 0;
+                death_sent = 0;
                 kr_audio_play(&audio, KR_SFX_MENU_OK);
             } else {
                 uint32_t ev = kr_sim_update(&sim, dt_ms,
@@ -637,9 +744,22 @@ int main(int argc, char **argv) {
                 if (ev & KR_EVT_HIT)       kr_audio_play(&audio, KR_SFX_HIT);
                 if (ev & KR_EVT_COUNTDOWN) kr_audio_play(&audio, KR_SFX_COUNTDOWN);
                 if (ev & KR_EVT_GO)        kr_audio_play(&audio, KR_SFX_GO);
-                if (ev & KR_EVT_END)       kr_audio_play(&audio, sim.winner >= 0 ? KR_SFX_WIN : KR_SFX_LOSE);
+                if (ev & KR_EVT_END) {
+                    if (sim.online_synced && !death_sent) {
+                        kr_sfs_client_send_death(&sfs);
+                        death_sent = 1;
+                    }
+                    if (!match_recorded) {
+                        int won = (sim.active_players == 2) ? (sim.winner == 0 ? 1 : 0) : -1;
+                        kr_save_record_match(&save, sim.runners[0].coins + sim.runners[1].coins,
+                                             (int)(sim.current_x / 10.0f), won);
+                        kr_save_write(&save, KR_SAVE_PATH);
+                        match_recorded = 1;
+                    }
+                    kr_audio_play(&audio, sim.winner >= 0 ? KR_SFX_WIN : KR_SFX_LOSE);
+                }
             }
-            render_game(ren, &sim, &input);
+            render_game(ren, &sim, &input, &save);
         } else if (menu.screen == KR_SCREEN_ONLINE_LOBBY) {
             uint32_t p1_btn = input.state[0].pressed_btn;
             if (p1_btn & (1u << KR_BTN_CIRCLE)) {
@@ -661,7 +781,20 @@ int main(int argc, char **argv) {
                 }
             } else if (p1_btn & (1u << KR_BTN_TRIANGLE)) {
                 if (sfs.state == KR_NET_LOBBY) {
+                    kr_sfs_client_send_cmd(&sfs, "FindPartnerTagTeam");
+                    kr_audio_play(&audio, KR_SFX_MENU_OK);
+                } else if (sfs.state == KR_NET_MATCHMAKING) {
+                    kr_sfs_client_send_cmd(&sfs, "StopFindPartner");
+                    kr_audio_play(&audio, KR_SFX_MENU_MOVE);
+                }
+            } else if (p1_btn & (1u << KR_BTN_L1)) {
+                if (sfs.state == KR_NET_LOBBY) {
                     kr_sfs_client_send_cmd(&sfs, "CreatePrivateRoom");
+                    kr_audio_play(&audio, KR_SFX_MENU_OK);
+                }
+            } else if (p1_btn & (1u << KR_BTN_R1)) {
+                if (sfs.state == KR_NET_LOBBY) {
+                    kr_osk_open(&osk, KR_OSK_PURPOSE_ROOM_CODE, "JOIN PRIVATE ROOM", "");
                     kr_audio_play(&audio, KR_SFX_MENU_OK);
                 }
             } else if (p1_btn & (1u << KR_BTN_START)) {
@@ -672,6 +805,33 @@ int main(int argc, char **argv) {
             }
             render_online_lobby(ren, &input, &sfs);
             draw_rect(ren, cur_x, cur_y, 8, 8, 255, 220, 90, 255);
+        } else if (menu.screen == KR_SCREEN_SKIN_STORE) {
+            uint32_t p1_btn = input.state[0].pressed_btn;
+            if (p1_btn & (1u << KR_BTN_UP)) {
+                skin_sel = (skin_sel + KR_SKIN_COUNT - 1) % KR_SKIN_COUNT;
+                kr_audio_play(&audio, KR_SFX_MENU_MOVE);
+            } else if (p1_btn & (1u << KR_BTN_DOWN)) {
+                skin_sel = (skin_sel + 1) % KR_SKIN_COUNT;
+                kr_audio_play(&audio, KR_SFX_MENU_MOVE);
+            } else if (p1_btn & (1u << KR_BTN_CROSS)) {
+                int res = kr_save_buy_or_equip_skin(&save, skin_sel);
+                if (res > 0) {
+                    kr_save_write(&save, KR_SAVE_PATH);
+                    kr_audio_play(&audio, KR_SFX_POWERUP);
+                } else {
+                    kr_audio_play(&audio, KR_SFX_HIT);
+                }
+            } else if (p1_btn & (1u << KR_BTN_CIRCLE)) {
+                menu.screen = KR_SCREEN_MAIN_MENU;
+                kr_audio_play(&audio, KR_SFX_MENU_MOVE);
+            }
+            render_skin_store(ren, &input, &save, skin_sel);
+        } else if (menu.screen == KR_SCREEN_PROFILE) {
+            if (input.state[0].pressed_btn & (1u << KR_BTN_CIRCLE)) {
+                menu.screen = KR_SCREEN_MAIN_MENU;
+                kr_audio_play(&audio, KR_SFX_MENU_MOVE);
+            }
+            render_profile(ren, &input, &save);
         } else {
             int old_sel = menu.main_sel;
             KrScreen old_scr = menu.screen;
@@ -684,12 +844,16 @@ int main(int argc, char **argv) {
                 render_controls(ren, &menu, &input);
             } else {
                 render_info_screen(ren, &input,
-                    "KAWAIRUN 2 PS3 PORT - V0.3.0",
-                    "AUDIO SFX + PLATFORMS + POWERUPS + AIBEE/AIGHOST",
-                    "EXACT SFS2X: KAWAIZONE / CVER 2.0.1 / USERVARS",
-                    "EXACT PADS: CONTROLLERCONFIG.CS (P1 + P2)");
+                    "KAWAIRUN 2 PS3 PORT - V0.4.0",
+                    "OSK + SKIN STORE + PROFILE + SAVE.CFG",
+                    "SFS2X: 1V1/2V2/PRIVATE/KEEPALIVE/DEATH SYNC",
+                    "AUDIO SFX + 5 BIOMES + POWERUPS + AI ENEMIES");
             }
             draw_rect(ren, cur_x, cur_y, 8, 8, 255, 220, 90, 255);
+        }
+
+        if (osk.open) {
+            render_osk_overlay(ren, &osk);
         }
         prev_screen = menu.screen;
 
@@ -697,6 +861,7 @@ int main(int argc, char **argv) {
         SDL_Delay(16);
     }
 
+    kr_save_write(&save, KR_SAVE_PATH);
     kr_audio_stop_sdl(&audio);
     kr_sfs_client_disconnect(&sfs);
 

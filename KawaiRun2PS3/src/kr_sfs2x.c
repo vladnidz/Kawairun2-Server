@@ -628,6 +628,25 @@ int kr_sfs_client_join_room(KrSfsClient *c, const char *room_name) {
 #endif
 }
 
+int kr_sfs_client_send_death(KrSfsClient *c) {
+    if (!c) return -1;
+#ifdef KR_ENABLE_NET
+    if (c->sock < 0) return -1;
+    uint8_t pkt[256];
+    size_t n1 = kr_sfs_build_msg_var(pkt, sizeof(pkt), "killPlayer");
+    if (n1 > 0) send_all(c->sock, pkt, n1);
+    size_t n2 = kr_sfs_build_death_status(pkt, sizeof(pkt), "respawnScreenFail");
+    if (n2 > 0) send_all(c->sock, pkt, n2);
+    return 0;
+#else
+    return -1;
+#endif
+}
+
+int kr_sfs_client_send_keepalive(KrSfsClient *c) {
+    return kr_sfs_client_send_cmd(c, "DONTKICKMEOUT");
+}
+
 int kr_sfs_client_poll(KrSfsClient *c, KrSfsEvent *out_evt) {
     if (!c || !out_evt) return 0;
     memset(out_evt, 0, sizeof(*out_evt));
