@@ -71,6 +71,58 @@ jobs:
           PY
           ls -lh KawaiRun2PS3/pkgfiles/music/ || true
 
+      - name: Extract real SWF artwork from LegacyHazardAssets.bin
+        run: |
+          mkdir -p KawaiRun2PS3/pkgfiles/gfx
+          python3 - <<'PY'
+          import urllib.request, zlib, struct
+          url = "https://kawairun2.puzzlebest.tech/play/assets/swf/bin/LegacyHazardAssets.bin"
+          req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+          with urllib.request.urlopen(req, timeout=30) as r:
+              d = r.read()
+          raw = d[:8] + zlib.decompress(d[8:])
+          nbits = raw[8] >> 3
+          rect_bytes = (5 + nbits * 4 + 7) // 8
+          pos = 8 + rect_bytes + 4
+          want = {
+              155: "menu_sky.jpg",
+              258: "bg_forest.jpg",
+              300: "bg_graveyard.jpg",
+              373: "bg_snow.jpg",
+              686: "credits_board.jpg",
+          }
+          got = 0
+          while pos + 2 <= len(raw):
+              tc = struct.unpack_from("<H", raw, pos)[0]; pos += 2
+              tag = tc >> 6
+              ln = tc & 0x3F
+              if ln == 0x3F:
+                  ln = struct.unpack_from("<I", raw, pos)[0]; pos += 4
+              body = raw[pos:pos+ln]; pos += ln
+              if tag == 21:
+                  cid = struct.unpack_from("<H", body, 0)[0]
+                  if cid in want:
+                      img = body[2:]
+                      if img[:4] == b"\xff\xd9\xff\xd8": img = img[4:]
+                      with open(f"KawaiRun2PS3/pkgfiles/gfx/{want[cid]}", "wb") as f:
+                          f.write(img)
+                      print(f"Extracted {want[cid]}: {len(img)//1024} KB")
+                      got += 1
+              elif tag == 35:
+                  cid = struct.unpack_from("<H", body, 0)[0]
+                  if cid in want:
+                      aoff = struct.unpack_from("<I", body, 2)[0]
+                      img = body[6:6+aoff]
+                      if img[:4] == b"\xff\xd9\xff\xd8": img = img[4:]
+                      with open(f"KawaiRun2PS3/pkgfiles/gfx/{want[cid]}", "wb") as f:
+                          f.write(img)
+                      print(f"Extracted {want[cid]}: {len(img)//1024} KB")
+                      got += 1
+              if tag == 0: break
+          print(f"Total real SWF artworks extracted: {got}/5")
+          PY
+          ls -lh KawaiRun2PS3/pkgfiles/gfx/
+
       - name: Build ELF, SELF & NPDRM PKG
         run: |
           cd KawaiRun2PS3
@@ -81,7 +133,7 @@ jobs:
       - name: Upload PS3 artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: kawairun2-ps3-v140
+          name: kawairun2-ps3-v200
           path: |
             KawaiRun2PS3/*.elf
             KawaiRun2PS3/*.self

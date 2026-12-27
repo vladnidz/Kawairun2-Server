@@ -17,6 +17,7 @@
 #include <sysmodule/sysmodule.h>
 #include <sysutil/sysutil.h>
 
+#include "kr_assets.h"
 #include "kr_audio.h"
 #include "kr_config.h"
 #include "kr_input.h"
@@ -27,6 +28,7 @@
 #include "kr_sim.h"
 
 static volatile int g_running = 1;
+static KrAssets g_assets;
 
 static void log_msg(const char *msg) {
     FILE *fp = fopen(KR_LOG_PATH, "a");
@@ -210,34 +212,29 @@ static void render_main_menu(SDL_Renderer *r, const KrMenu *menu, const KrInputS
     static uint32_t anim = 0;
     anim++;
 
-    /* Vibrant Kawairun 2 sky gradient */
-    for (int band = 0; band < 18; band++) {
-        int y = band * 26;
-        uint8_t cr = (uint8_t)(66 + band * 6);
-        uint8_t cg = (uint8_t)(168 + band * 4);
-        uint8_t cb = (uint8_t)(244 - band * 2);
-        draw_rect(r, 0, y, KR_SCREEN_W, 28, cr, cg, cb, 255);
+    if (g_assets.menu_sky.loaded) {
+        /* Real original Kawairun rainbow sky & smiling cloud (bmp_155.jpg) */
+        kr_image_blit_scaled(&g_assets.menu_sky, g_fb, KR_SCREEN_W, KR_SCREEN_H,
+                             0, 0, KR_SCREEN_W, 560);
+    } else {
+        for (int band = 0; band < 18; band++) {
+            int y = band * 26;
+            draw_rect(r, 0, y, KR_SCREEN_W, 28,
+                      (uint8_t)(66 + band * 6), (uint8_t)(168 + band * 4), (uint8_t)(244 - band * 2), 255);
+        }
     }
-    /* Sun glow */
-    draw_rect(r, 1020, 90, 92, 92, 255, 242, 160, 255);
-    draw_rect(r, 1034, 104, 64, 64, 255, 250, 200, 255);
 
-    /* Drifting clouds */
-    int c1 = (int)((1280 + 300 - ((anim * 1) % 1600)));
-    int c2 = (int)((1280 + 700 - ((anim * 2) % 1800)));
-    int c3 = (int)((1280 + 100 - ((anim * 1) % 1500)));
-    draw_rect(r, c1, 110, 140, 34, 255, 255, 255, 255);
-    draw_rect(r, c1 + 24, 92, 88, 24, 255, 255, 255, 255);
-    draw_rect(r, c2, 175, 110, 28, 245, 250, 255, 255);
-    draw_rect(r, c2 + 20, 160, 68, 20, 245, 250, 255, 255);
-    draw_rect(r, c3, 230, 160, 30, 240, 248, 255, 255);
-
-    /* Rolling village hills */
-    for (int i = 0; i < 10; i++) {
-        int hx = ((i * 210) - (int)(anim % 210)) - 100;
-        draw_rect(r, hx, 440, 230, 200, 74, 168, 86, 255);
-        draw_rect(r, hx + 20, 418, 190, 30, 92, 190, 102, 255);
+    if (g_assets.bg_forest.loaded) {
+        /* Real original hand-drawn forest parallax scrolling along the bottom */
+        kr_image_blit_scroll_x(&g_assets.bg_forest, g_fb, KR_SCREEN_W, KR_SCREEN_H,
+                               (int)(anim * 2), 340, 244);
+    } else {
+        for (int i = 0; i < 10; i++) {
+            int hx = ((i * 210) - (int)(anim % 210)) - 100;
+            draw_rect(r, hx, 440, 230, 200, 74, 168, 86, 255);
+        }
     }
+
     /* Ground strip & dirt road */
     draw_rect(r, 0, 560, KR_SCREEN_W, 24, 104, 206, 78, 255);
     draw_rect(r, 0, 584, KR_SCREEN_W, 136, 138, 92, 54, 255);
@@ -257,7 +254,7 @@ static void render_main_menu(SDL_Renderer *r, const KrMenu *menu, const KrInputS
 
     /* Top status strip */
     char pstat[64];
-    snprintf(pstat, sizeof(pstat), "P1:%s  P2:%s   V1.4.0",
+    snprintf(pstat, sizeof(pstat), "P1:%s  P2:%s   V2.0.0",
              input->state[0].connected ? "ON" : "OFF",
              input->state[1].connected ? "ON" : "OFF");
     draw_rect(r, 890, 18, 360, 38, 22, 34, 56, 255);
@@ -266,7 +263,7 @@ static void render_main_menu(SDL_Renderer *r, const KrMenu *menu, const KrInputS
     /* Outlined arcade title: KAWAIRUN 2 */
     draw_text(r, 94, 48, 8, "KAWAIRUN 2", 34, 28, 42);
     draw_text(r, 88, 42, 8, "KAWAIRUN 2", 255, 224, 72);
-    draw_text(r, 92, 114, 2, "PLAYSTATION 3 EDITION  -  48KHZ AUDIO FIX", 28, 42, 68);
+    draw_text(r, 92, 114, 2, "PLAYSTATION 3  -  ORIGINAL SWF ART + AUDIO", 28, 42, 68);
 
     /* Clean floating arcade menu cards */
     for (int i = 0; i < KR_MAIN_ITEM_COUNT; i++) {
@@ -274,9 +271,7 @@ static void render_main_menu(SDL_Renderer *r, const KrMenu *menu, const KrInputS
         int sel = (i == menu->main_sel);
         int x = sel ? 330 : 350;
         int w = sel ? 620 : 580;
-        /* Drop shadow */
         draw_rect(r, x + 5, y + 5, w, 46, 24, 34, 48, 255);
-        /* Card outline + fill */
         draw_rect(r, x - 3, y - 3, w + 6, 52, sel ? 255 : 42, sel ? 210 : 56, sel ? 64 : 84, 255);
         draw_rect(r, x, y, w, 46, sel ? 255 : 242, sel ? 140 : 246, sel ? 36 : 252, 255);
         draw_text(r, x + 34, y + 12, 3, kr_main_menu_label(i),
@@ -286,7 +281,6 @@ static void render_main_menu(SDL_Renderer *r, const KrMenu *menu, const KrInputS
         }
     }
 
-    /* Footer controls bar */
     draw_rect(r, 0, 660, KR_SCREEN_W, 60, 26, 28, 40, 255);
     draw_text(r, 36, 681, 2, "UP/DOWN: MOVE   CROSS(X): SELECT   PS BUTTON: QUIT", 230, 236, 248);
 }
@@ -423,46 +417,22 @@ static void draw_runner(SDL_Renderer *r, const KrRunner *ru, int idx, const KrSa
 
 static void render_game(SDL_Renderer *r, const KrSim *sim, const KrInputSystem *input, const KrSaveData *save) {
     const KrBiomePalette *bp = &BIOMES[sim->biome % KR_BIOME_COUNT];
-    draw_rect(r, 0, 0, KR_SCREEN_W, 560, bp->sky_r, bp->sky_g, bp->sky_b, 255);
-    draw_rect(r, 0, 260, KR_SCREEN_W, 300, bp->mid_r, bp->mid_g, bp->mid_b, 255);
-
-    /* Parallax 1500px biome-specific silhouettes matching GameRoomExtension.java */
-    int bg_offset = (int)fmodf(sim->current_x, KR_BG_SEGMENT_PX);
-    for (int i = -1; i < 5; i++) {
-        int px = i * 360 - (bg_offset % 360);
-        if (sim->biome == KR_BIOME_VILLAGE) {
-            /* Houses with pitched roofs + trees */
-            draw_rect(r, px, 470, 96, 90, 148, 118, 88, 255);
-            draw_rect(r, px - 10, 444, 116, 28, 178, 72, 58, 255);
-            draw_rect(r, px + 18, 496, 22, 26, 255, 224, 120, 255);
-            draw_rect(r, px + 170, 480, 16, 80, 92, 62, 42, 255);
-            draw_rect(r, px + 142, 434, 72, 50, bp->top_r, bp->top_g, bp->top_b, 255);
-        } else if (sim->biome == KR_BIOME_CASTLE) {
-            /* Battlements & stone arch towers */
-            draw_rect(r, px, 350, 90, 210, bp->pillar_r, bp->pillar_g, bp->pillar_b, 255);
-            for (int b = 0; b < 4; b++) {
-                draw_rect(r, px + b * 24 - 2, 330, 16, 24, bp->top_r, bp->top_g, bp->top_b, 255);
-            }
-            draw_rect(r, px + 28, 420, 34, 52, 28, 30, 52, 255);
-        } else if (sim->biome == KR_BIOME_CAVES) {
-            /* Ceiling stalactites + glowing crystals */
-            draw_rect(r, px + 40, 0, 28, 120, bp->pillar_r, bp->pillar_g, bp->pillar_b, 255);
-            draw_rect(r, px + 48, 120, 12, 48, bp->top_r, bp->top_g, bp->top_b, 255);
-            draw_rect(r, px + 190, 506, 18, 54, 78, 210, 245, 255);
-            draw_rect(r, px + 210, 524, 14, 36, 120, 240, 255, 255);
-        } else if (sim->biome == KR_BIOME_FACTORY) {
-            /* Smokestacks & industrial girders */
-            draw_rect(r, px + 20, 340, 42, 220, bp->pillar_r, bp->pillar_g, bp->pillar_b, 255);
-            draw_rect(r, px + 14, 326, 54, 18, bp->top_r, bp->top_g, bp->top_b, 255);
-            draw_rect(r, px + 80, 440, 140, 14, 96, 82, 72, 255);
-            draw_rect(r, px + 100, 454, 12, 106, 82, 70, 62, 255);
+    const KrImage *bg_img = (sim->biome == KR_BIOME_CASTLE || sim->biome == KR_BIOME_CAVES) ? &g_assets.bg_graveyard :
+                            ((sim->biome == KR_BIOME_FACTORY || sim->biome == KR_BIOME_RUINS) ? &g_assets.bg_snow :
+                             &g_assets.bg_forest);
+    int bg_offset = (int)sim->current_x;
+    if (bg_img->loaded) {
+        /* Real hand-drawn Kawairun SWF biome artwork scrolling with parallax! */
+        if (g_assets.menu_sky.loaded) {
+            kr_image_blit_scaled(&g_assets.menu_sky, g_fb, KR_SCREEN_W, KR_SCREEN_H,
+                                 0, 0, KR_SCREEN_W, 240);
         } else {
-            /* Ruins broken columns & vines */
-            draw_rect(r, px + 16, 400, 36, 160, bp->pillar_r, bp->pillar_g, bp->pillar_b, 255);
-            draw_rect(r, px + 10, 390, 48, 14, bp->top_r, bp->top_g, bp->top_b, 255);
-            draw_rect(r, px + 120, 468, 36, 92, bp->pillar_r, bp->pillar_g, bp->pillar_b, 255);
-            draw_rect(r, px + 28, 404, 8, 66, 78, 168, 92, 255);
+            draw_rect(r, 0, 0, KR_SCREEN_W, 240, bp->sky_r, bp->sky_g, bp->sky_b, 255);
         }
+        kr_image_blit_scroll_x(bg_img, g_fb, KR_SCREEN_W, KR_SCREEN_H, bg_offset, 140, 420);
+    } else {
+        draw_rect(r, 0, 0, KR_SCREEN_W, 560, bp->sky_r, bp->sky_g, bp->sky_b, 255);
+        draw_rect(r, 0, 260, KR_SCREEN_W, 300, bp->mid_r, bp->mid_g, bp->mid_b, 255);
     }
 
     /* Ground */
@@ -745,6 +715,15 @@ static void render_osk_overlay(SDL_Renderer *r, const KrOsk *osk) {
 static void render_info_screen(SDL_Renderer *r, const KrInputSystem *input,
                                const char *title, const char *l1,
                                const char *l2, const char *l3) {
+    if (g_assets.credits_board.loaded) {
+        /* Real original Kawairun wooden Story & Credits board (bmp_686_j3.jpg) */
+        kr_image_blit_scaled(&g_assets.credits_board, g_fb, KR_SCREEN_W, KR_SCREEN_H,
+                             0, 0, KR_SCREEN_W, KR_SCREEN_H);
+        draw_rect(r, 0, 668, KR_SCREEN_W, 52, 18, 16, 14, 255);
+        draw_text(r, 36, 684, 2, "PRESS CIRCLE (O) TO GO BACK   -   KAWAIRUN 2 PS3 V2.0.0", 255, 224, 130);
+        (void)input; (void)title; (void)l1; (void)l2; (void)l3;
+        return;
+    }
     draw_rect(r, 0, 0, KR_SCREEN_W, KR_SCREEN_H, 16, 18, 32, 255);
     render_header(r, input);
     draw_rect(r, 90, 150, 1100, 420, 26, 30, 52, 255);
@@ -819,6 +798,12 @@ int main(int argc, char **argv) {
     if (kr_audio_load_bgm_wav(&audio, KR_BGM_DIR "/bg.wav") == 0 ||
         kr_audio_load_bgm_wav(&audio, KR_BGM_DIR "/kr1-forest-hd.wav") == 0) {
         log_msg("[KR2] Official WAV BGM loaded from PS3 HDD");
+    }
+    {
+        int gfx_n = kr_assets_load_all(&g_assets, KR_GFX_DIR);
+        char gmsg[64];
+        snprintf(gmsg, sizeof(gmsg), "[KR2] Loaded %d/5 real SWF artwork JPEGs", gfx_n);
+        log_msg(gmsg);
     }
     kr_audio_start_sdl(&audio);
     kr_save_init(&save);
@@ -1203,6 +1188,7 @@ int main(int argc, char **argv) {
 
     kr_save_write_atomic(&save, KR_SAVE_PATH, KR_SAVE_BAK_PATH);
     kr_audio_stop_sdl(&audio);
+    kr_assets_free_all(&g_assets);
     kr_sfs_client_disconnect(&sfs);
 
     log_msg("[KR2] Clean exit");
