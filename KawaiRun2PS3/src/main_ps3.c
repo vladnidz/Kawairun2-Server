@@ -732,6 +732,7 @@ int main(int argc, char **argv) {
             (load_rc == 0 ? "[KR2] Save loaded from PS3 HDD" : "[KR2] New save initialized"));
 
     KrScreen prev_screen = menu.screen;
+    int last_bgm_group = 0; /* 0=forest, 1=graveyard, 2=snow */
     u32 last_ticks = SDL_GetTicks();
     u32 last_keepalive = last_ticks;
     u32 last_pos_send = last_ticks;
@@ -919,6 +920,16 @@ int main(int argc, char **argv) {
                 }
             }
             render_game(ren, &sim, &input, &save);
+            {
+                int bg_grp = (sim.biome == KR_BIOME_CASTLE || sim.biome == KR_BIOME_CAVES) ? 1 :
+                             (sim.biome == KR_BIOME_FACTORY ? 2 : 0);
+                if (bg_grp != last_bgm_group) {
+                    const char *track = (bg_grp == 1) ? (KR_BGM_DIR "/graveyard.wav") :
+                                        (bg_grp == 2 ? (KR_BGM_DIR "/snow.wav") : (KR_BGM_DIR "/bg.wav"));
+                    kr_audio_load_bgm_wav(&audio, track);
+                    last_bgm_group = bg_grp;
+                }
+            }
         } else if (menu.screen == KR_SCREEN_ONLINE_LOBBY) {
             uint32_t p1_btn = input.state[0].pressed_btn;
             if (p1_btn & (1u << KR_BTN_CIRCLE)) {
