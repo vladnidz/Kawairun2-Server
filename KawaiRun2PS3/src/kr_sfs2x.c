@@ -182,6 +182,56 @@ size_t kr_sfs_build_ext_req(uint8_t *out, size_t out_cap, const char *cmd, int r
     return kr_sfs_build_frame(out, out_cap, body, w.len);
 }
 
+/* Exact GameRoomExtension.java UserVariable: deathStatus = "respawnScreenFail" */
+size_t kr_sfs_build_death_status(uint8_t *out, size_t out_cap, const char *status) {
+    uint8_t body[256];
+    KrSfsWriter w;
+    kr_sfs_writer_init(&w, body, sizeof(body));
+    kr_sfs_write_i16(&w, 3);
+    kr_sfs_write_key_byte(&w, "c", SFS_CTRL_SYSTEM);
+    kr_sfs_write_key_short(&w, "a", SFS_ACT_SET_USER_VARS);
+    kr_sfs_write_key_obj_header(&w, "p", 1);
+    /* vl = SFSArray of [name, type(8=UTF_STRING), value] */
+    kr_sfs_write_str(&w, "vl");
+    kr_sfs_write_u8(&w, SFS_TYPE_SFS_ARRAY);
+    kr_sfs_write_i16(&w, 1);
+    kr_sfs_write_u8(&w, SFS_TYPE_SFS_ARRAY);
+    kr_sfs_write_i16(&w, 3);
+    kr_sfs_write_u8(&w, SFS_TYPE_UTF_STRING);
+    kr_sfs_write_str(&w, "deathStatus");
+    kr_sfs_write_u8(&w, SFS_TYPE_BYTE);
+    kr_sfs_write_u8(&w, SFS_TYPE_UTF_STRING);
+    kr_sfs_write_u8(&w, SFS_TYPE_UTF_STRING);
+    kr_sfs_write_str(&w, status ? status : "respawnScreenFail");
+    if (w.overflow) return 0;
+    return kr_sfs_build_frame(out, out_cap, body, w.len);
+}
+
+/* Exact GameRoomExtension.java UserVariable: messageString = { message: "killPlayer"|"respawn" } */
+size_t kr_sfs_build_msg_var(uint8_t *out, size_t out_cap, const char *message) {
+    uint8_t body[256];
+    KrSfsWriter w;
+    kr_sfs_writer_init(&w, body, sizeof(body));
+    kr_sfs_write_i16(&w, 3);
+    kr_sfs_write_key_byte(&w, "c", SFS_CTRL_SYSTEM);
+    kr_sfs_write_key_short(&w, "a", SFS_ACT_SET_USER_VARS);
+    kr_sfs_write_key_obj_header(&w, "p", 1);
+    kr_sfs_write_str(&w, "vl");
+    kr_sfs_write_u8(&w, SFS_TYPE_SFS_ARRAY);
+    kr_sfs_write_i16(&w, 1);
+    kr_sfs_write_u8(&w, SFS_TYPE_SFS_ARRAY);
+    kr_sfs_write_i16(&w, 3);
+    kr_sfs_write_u8(&w, SFS_TYPE_UTF_STRING);
+    kr_sfs_write_str(&w, "messageString");
+    kr_sfs_write_u8(&w, SFS_TYPE_BYTE);
+    kr_sfs_write_u8(&w, SFS_TYPE_SFS_OBJECT);
+    kr_sfs_write_u8(&w, SFS_TYPE_SFS_OBJECT);
+    kr_sfs_write_i16(&w, 1);
+    kr_sfs_write_key_str(&w, "message", message ? message : "killPlayer");
+    if (w.overflow) return 0;
+    return kr_sfs_build_frame(out, out_cap, body, w.len);
+}
+
 /* --- Recursive skipper & targeted extractor for SFSObject --- */
 typedef struct {
     const uint8_t *data;
@@ -320,6 +370,15 @@ static void parse_ext_payload(KrSfsReader *r, KrSfsEvent *evt) {
             evt->bg_speed = r_f32(r);
         } else if (strcmp(k, "roomName") == 0 && t == SFS_TYPE_UTF_STRING) {
             r_str(r, evt->str, sizeof(evt->str));
+        } else if (strcmp(k, "result") == 0 && t == SFS_TYPE_UTF_STRING) {
+            r_str(r, evt->str, sizeof(evt->str));
+        } else if (strcmp(k, "data") == 0 && t == SFS_TYPE_STR_ARRAY) {
+            uint16_t cnt = r_u16(r);
+            evt->user_order_count = (cnt < 4) ? cnt : 4;
+            for (uint16_t j = 0; j < cnt && !r->err; j++) {
+                if (j < 4) r_str(r, evt->user_order[j], sizeof(evt->user_order[j]));
+                else r_str(r, NULL, 0);
+            }
         } else if (strcmp(k, "randoms") == 0 && t == SFS_TYPE_DOUBLE_ARR) {
             uint16_t cnt = r_u16(r);
             evt->randoms_count = (cnt < KR_RANDOMS_COUNT) ? cnt : KR_RANDOMS_COUNT;

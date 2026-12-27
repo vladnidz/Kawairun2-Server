@@ -30,11 +30,12 @@
 #define SFS_CTRL_SYSTEM    0
 #define SFS_CTRL_EXTENSION 1
 
-#define SFS_ACT_HANDSHAKE  0
-#define SFS_ACT_LOGIN      1
-#define SFS_ACT_LOGOUT     2
-#define SFS_ACT_JOIN_ROOM  4
-#define SFS_ACT_EXT_REQ    13
+#define SFS_ACT_HANDSHAKE     0
+#define SFS_ACT_LOGIN         1
+#define SFS_ACT_LOGOUT        2
+#define SFS_ACT_JOIN_ROOM     4
+#define SFS_ACT_SET_USER_VARS 12
+#define SFS_ACT_EXT_REQ       13
 
 typedef enum {
     KR_NET_DISCONNECTED = 0,
@@ -64,11 +65,13 @@ typedef enum {
 
 typedef struct {
     KrSfsEventType type;
-    char str[64];         /* username / roomName / session token / error */
+    char str[64];         /* username / roomName / session token / result ("win"/"lose"/"fail") */
     char cmd[32];         /* extension command name */
     int id;               /* user id / error code */
     float bg_x;           /* SetNewBackgroundX: x (negative) */
-    float bg_speed;       /* SetNewBackgroundX: speed */
+    float bg_speed;       /* SetNewBackgroundX / Results: speed */
+    char user_order[4][32];
+    int user_order_count;
     float randoms[KR_RANDOMS_COUNT];
     int randoms_count;
 } KrSfsEvent;
@@ -102,6 +105,9 @@ size_t kr_sfs_build_login(uint8_t *out, size_t out_cap,
                           const char *zone, const char *cver);
 size_t kr_sfs_build_join_room(uint8_t *out, size_t out_cap, const char *room_name);
 size_t kr_sfs_build_ext_req(uint8_t *out, size_t out_cap, const char *cmd, int room_id);
+/* Exact GameRoomExtension.java UserVariables: deathStatus="respawnScreenFail" / messageString={message:...} */
+size_t kr_sfs_build_death_status(uint8_t *out, size_t out_cap, const char *status);
+size_t kr_sfs_build_msg_var(uint8_t *out, size_t out_cap, const char *message);
 
 /* Decode one complete SFS2X frame (starting at 0x80 header) into event */
 int kr_sfs_decode_frame(const uint8_t *frame, size_t frame_len, KrSfsEvent *evt);

@@ -2,6 +2,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include "kr_audio.h"
 #include "kr_input.h"
 #include "kr_menu.h"
 #include "kr_sfs2x.h"
@@ -158,11 +159,38 @@ static void test_sfs2x_codec(void) {
     printf("PASS: test_sfs2x_codec\n");
 }
 
+static void test_audio_and_uservars(void) {
+    KrAudioEngine audio;
+    kr_audio_init(&audio);
+    kr_audio_play(&audio, KR_SFX_JUMP);
+    int16_t pcm[256];
+    kr_audio_mix_s16(&audio, pcm, 256);
+    int nonzero = 0;
+    for (int i = 0; i < 256; i++) {
+        if (pcm[i] != 0) nonzero = 1;
+    }
+    assert(nonzero == 1);
+
+    uint8_t buf[256];
+    size_t n1 = kr_sfs_build_death_status(buf, sizeof(buf), "respawnScreenFail");
+    assert(n1 > 20 && buf[0] == 0x80);
+    size_t n2 = kr_sfs_build_msg_var(buf, sizeof(buf), "killPlayer");
+    assert(n2 > 20 && buf[0] == 0x80);
+
+    KrSim sim;
+    kr_sim_init(&sim, 1);
+    assert(sim.countdown_timer > 2.5f);
+    uint32_t ev = kr_sim_update(&sim, 50.0f, 0, 0, 0, 0);
+    assert(ev & KR_EVT_COUNTDOWN);
+    printf("PASS: test_audio_and_uservars\n");
+}
+
 int main(void) {
     test_server_sync_and_biomes();
     test_input_defaults_and_swap();
     test_menu_and_remapper();
     test_sfs2x_codec();
-    printf("ALL KR2 PS3 v0.2.0 TESTS PASSED\n");
+    test_audio_and_uservars();
+    printf("ALL KR2 PS3 v0.3.0 TESTS PASSED\n");
     return 0;
 }

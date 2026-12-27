@@ -63,9 +63,12 @@ void kr_sim_reset_match(KrSim *sim) {
     sim->biome = KR_BIOME_VILLAGE;
     sim->tick_count = 0;
     sim->tick_accum_ms = 0.0f;
+    sim->countdown_timer = 3.0f;
+    sim->last_countdown_sec = 4;
     sim->game_ended = 0;
     sim->is_paused = 0;
     sim->winner = -1;
+    sim->online_result[0] = '\0';
     sim->random_cursor = 0;
     memset(sim->particles, 0, sizeof(sim->particles));
 
@@ -83,6 +86,11 @@ void kr_sim_reset_match(KrSim *sim) {
         r->coins = 0;
         r->score = 0.0f;
         r->color_idx = i;
+        r->shield_charges = 1; /* Start with 1 rechargeable feel? No, clean 0 unless collected */
+        r->shield_charges = 0;
+        r->magnet_timer = 0.0f;
+        r->dash_timer = 0.0f;
+        r->dash_cooldown = 0.0f;
     }
 
     float ox = 920.0f;
@@ -97,9 +105,40 @@ void kr_sim_reset_match(KrSim *sim) {
     for (int i = 0; i < KR_MAX_COINS; i++) {
         float rnd = next_random(sim);
         sim->coin_x[i] = cx;
-        sim->coin_y[i] = (rnd > 0.5f) ? (KR_GROUND_Y - 115.0f) : (KR_GROUND_Y - 36.0f);
+        sim->coin_y[i] = (rnd > 0.5f) ? (KR_GROUND_Y - 120.0f) : (KR_GROUND_Y - 36.0f);
         sim->coin_active[i] = 1;
         cx += 210.0f + rnd * 140.0f;
+    }
+
+    float px = 780.0f;
+    for (int i = 0; i < KR_MAX_PLATFORMS; i++) {
+        float rnd = next_random(sim);
+        sim->platforms[i].x = px;
+        sim->platforms[i].y = KR_GROUND_Y - 110.0f - (rnd * 55.0f);
+        sim->platforms[i].w = 180.0f + rnd * 100.0f;
+        px += 580.0f + rnd * 320.0f;
+    }
+
+    float ex = 1550.0f;
+    for (int i = 0; i < KR_MAX_ENEMIES; i++) {
+        float rnd = next_random(sim);
+        sim->enemies[i].x = ex;
+        sim->enemies[i].base_y = (i % 2 == 0) ? (KR_GROUND_Y - 125.0f) : (KR_GROUND_Y - 62.0f);
+        sim->enemies[i].y = sim->enemies[i].base_y;
+        sim->enemies[i].phase = rnd * 6.28f;
+        sim->enemies[i].active = 1;
+        sim->enemies[i].type = (i % 2 == 0) ? KR_ENEMY_BEE : KR_ENEMY_GHOST;
+        ex += 920.0f + rnd * 460.0f;
+    }
+
+    float pwx = 1150.0f;
+    for (int i = 0; i < KR_MAX_POWERUPS; i++) {
+        float rnd = next_random(sim);
+        sim->powerups[i].x = pwx;
+        sim->powerups[i].y = KR_GROUND_Y - 95.0f - rnd * 45.0f;
+        sim->powerups[i].active = 1;
+        sim->powerups[i].type = (KrPowerupType)(KR_PWR_SHIELD + (i % 3));
+        pwx += 1100.0f + rnd * 480.0f;
     }
 }
 
@@ -140,6 +179,7 @@ void kr_sim_server_tick(KrSim *sim) {
 void kr_sim_apply_server_sync(KrSim *sim, float neg_x, float speed) {
     if (!sim) return;
     sim->online_synced = 1;
+    sim->countdown_timer = 0.0f;
     sim->current_x = (neg_x < 0.0f) ? -neg_x : neg_x;
     sim->current_speed = (speed >= 0.0f) ? speed : 0.0f;
     if (sim->current_speed > KR_MAX_SPEED) sim->current_speed = KR_MAX_SPEED;
@@ -147,16 +187,45 @@ void kr_sim_apply_server_sync(KrSim *sim, float neg_x, float speed) {
     sim->biome = (KrBiome)(sim->completed_bgs % KR_BIOME_COUNT);
 }
 
-void kr_sim_update(KrSim *sim, float dt_ms,
-                   uint32_t p1_pressed_act, uint32_t p1_held_act,
-                   uint32_t p2_pressed_act, uint32_t p2_held_act) {
-    if (!sim || sim->is_paused || sim->game_ended) return;
-    if (dt_ms <= 0.0f) return;
+static void handle_runner_hit(KrSim *sim, KrRunner *r, uint32_t *evts) {
+    if (r->dash_timer > 0.0f) return; /* Invincible during dash */
+    if (r->shield_charges > 0) {
+        r->shield_charges--;
+        r->dash_timer = 0.6f; /* Brief i-frames after shield break */
+        spawn_burst(sim, r->x + 18.0f, r->y - 36.0f, 10, 100, 225, 255);
+        *evts |= KR_EVT_POWERUP;
+        return;
+    }
+    r->alive = 0;
+    spawn_burst(sim, r->x + 18.0f, r->y - 28.0f, 10, 255, 96, 84);
+    *evts |= KR_EVT_HIT;
+}
+
+uint32_t kr_sim_update(KrSim *sim, float dt_ms,
+                       uint32_t p1_pressed_act, uint32_t p1_held_act,
+                       uint32_t p2_pressed_act, uint32_t p2_held_act) {
+    uint32_t evts = 0u;
+    if (!sim || sim->is_paused || sim->game_ended) return evts;
+    if (dt_ms <= 0.0f) return evts;
     if (dt_ms > 100.0f) dt_ms = 100.0f;
 
     float dt = dt_ms / 1000.0f;
 
-    /* Advance exact 50 ms server sync clock unless driven by live SFS2X */
+    /* Pre-race countdown (3-2-1-GO!) */
+    if (sim->countdown_timer > 0.0f && !sim->online_synced) {
+        int sec = (int)ceilf(sim->countdown_timer);
+        if (sec < sim->last_countdown_sec && sec >= 1) {
+            sim->last_countdown_sec = sec;
+            evts |= KR_EVT_COUNTDOWN;
+        }
+        sim->countdown_timer -= dt;
+        if (sim->countdown_timer <= 0.0f) {
+            sim->countdown_timer = 0.0f;
+            evts |= KR_EVT_GO;
+        }
+        return evts;
+    }
+
     if (!sim->online_synced) {
         sim->tick_accum_ms += dt_ms;
         while (sim->tick_accum_ms >= (float)KR_SYNC_TICK_MS) {
@@ -170,7 +239,7 @@ void kr_sim_update(KrSim *sim, float dt_ms,
 
     float scroll_px = sim->current_speed * 42.0f * dt;
 
-    /* Scroll obstacles */
+    /* Obstacles */
     float max_ox = 0.0f;
     for (int i = 0; i < KR_MAX_OBSTACLES; i++) {
         sim->obstacle_x[i] -= scroll_px;
@@ -186,7 +255,24 @@ void kr_sim_update(KrSim *sim, float dt_ms,
         }
     }
 
-    /* Scroll coins */
+    /* Platforms */
+    float max_px = 0.0f;
+    for (int i = 0; i < KR_MAX_PLATFORMS; i++) {
+        sim->platforms[i].x -= scroll_px;
+        if (sim->platforms[i].x > max_px) max_px = sim->platforms[i].x;
+    }
+    for (int i = 0; i < KR_MAX_PLATFORMS; i++) {
+        if (sim->platforms[i].x + sim->platforms[i].w < -60.0f) {
+            float rnd = next_random(sim);
+            float base = (max_px > (float)KR_SCREEN_W) ? max_px : (float)KR_SCREEN_W;
+            sim->platforms[i].x = base + 560.0f + rnd * 320.0f;
+            sim->platforms[i].y = KR_GROUND_Y - 110.0f - (rnd * 55.0f);
+            sim->platforms[i].w = 180.0f + rnd * 100.0f;
+            max_px = sim->platforms[i].x;
+        }
+    }
+
+    /* Coins */
     float max_cx = 0.0f;
     for (int i = 0; i < KR_MAX_COINS; i++) {
         sim->coin_x[i] -= scroll_px;
@@ -197,13 +283,48 @@ void kr_sim_update(KrSim *sim, float dt_ms,
             float rnd = next_random(sim);
             float base = (max_cx > (float)KR_SCREEN_W) ? max_cx : (float)KR_SCREEN_W;
             sim->coin_x[i] = base + 190.0f + rnd * 150.0f;
-            sim->coin_y[i] = (rnd > 0.5f) ? (KR_GROUND_Y - 115.0f) : (KR_GROUND_Y - 36.0f);
+            sim->coin_y[i] = (rnd > 0.5f) ? (KR_GROUND_Y - 120.0f) : (KR_GROUND_Y - 36.0f);
             sim->coin_active[i] = 1;
             max_cx = sim->coin_x[i];
         }
     }
 
-    /* Update particles */
+    /* Powerups */
+    float max_pwx = 0.0f;
+    for (int i = 0; i < KR_MAX_POWERUPS; i++) {
+        sim->powerups[i].x -= scroll_px;
+        if (sim->powerups[i].x > max_pwx) max_pwx = sim->powerups[i].x;
+    }
+    for (int i = 0; i < KR_MAX_POWERUPS; i++) {
+        if (sim->powerups[i].x < -60.0f) {
+            float rnd = next_random(sim);
+            float base = (max_pwx > (float)KR_SCREEN_W) ? max_pwx : (float)KR_SCREEN_W;
+            sim->powerups[i].x = base + 1150.0f + rnd * 520.0f;
+            sim->powerups[i].y = KR_GROUND_Y - 95.0f - rnd * 45.0f;
+            sim->powerups[i].active = 1;
+            sim->powerups[i].type = (KrPowerupType)(KR_PWR_SHIELD + ((int)(rnd * 3.0f) % 3));
+            max_pwx = sim->powerups[i].x;
+        }
+    }
+
+    /* AI Enemies (AIBee sinusoidal, AIGhost faster glide) */
+    for (int i = 0; i < KR_MAX_ENEMIES; i++) {
+        KrEnemy *e = &sim->enemies[i];
+        float extra = (e->type == KR_ENEMY_GHOST) ? 1.38f : 1.18f;
+        e->x -= scroll_px * extra;
+        e->phase += dt * (e->type == KR_ENEMY_BEE ? 7.5f : 3.2f);
+        float amp = (e->type == KR_ENEMY_BEE) ? 28.0f : 14.0f;
+        e->y = e->base_y + sinf(e->phase) * amp;
+        if (e->x < -80.0f) {
+            float rnd = next_random(sim);
+            e->x = (float)KR_SCREEN_W + 780.0f + rnd * 640.0f;
+            e->type = (rnd > 0.5f) ? KR_ENEMY_GHOST : KR_ENEMY_BEE;
+            e->base_y = (e->type == KR_ENEMY_BEE) ? (KR_GROUND_Y - 125.0f) : (KR_GROUND_Y - 62.0f);
+            e->active = 1;
+        }
+    }
+
+    /* Particles */
     for (int i = 0; i < KR_MAX_PARTICLES; i++) {
         KrParticle *p = &sim->particles[i];
         if (p->life > 0.0f) {
@@ -214,7 +335,7 @@ void kr_sim_update(KrSim *sim, float dt_ms,
         }
     }
 
-    /* Update runners */
+    /* Runners */
     int alive_count = 0;
     int last_alive = -1;
     for (int i = 0; i < sim->active_players; i++) {
@@ -222,6 +343,17 @@ void kr_sim_update(KrSim *sim, float dt_ms,
         if (!r->alive) continue;
 
         r->anim_phase += (4.0f + sim->current_speed * 0.65f) * dt;
+        if (r->magnet_timer > 0.0f) r->magnet_timer -= dt;
+        if (r->dash_timer > 0.0f) r->dash_timer -= dt;
+        if (r->dash_cooldown > 0.0f) r->dash_cooldown -= dt;
+
+        /* Ability 1 (Z / L1): Dash burst */
+        if ((pressed[i] & (1u << KR_ACT_ABILITY_1)) && r->dash_cooldown <= 0.0f) {
+            r->dash_timer = 0.55f;
+            r->dash_cooldown = 4.0f;
+            spawn_burst(sim, r->x, r->y - 36.0f, 8, 255, 240, 120);
+            evts |= KR_EVT_DASH;
+        }
 
         if ((pressed[i] & (1u << KR_ACT_JUMP)) && r->on_ground) {
             r->vy = KR_JUMP_VEL;
@@ -230,6 +362,7 @@ void kr_sim_update(KrSim *sim, float dt_ms,
             r->slide_timer = 0.0f;
             r->jumps++;
             spawn_burst(sim, r->x + 18.0f, r->y - 4.0f, 5, 220, 235, 255);
+            evts |= KR_EVT_JUMP;
         }
 
         if (pressed[i] & (1u << KR_ACT_SLIDE)) {
@@ -237,6 +370,7 @@ void kr_sim_update(KrSim *sim, float dt_ms,
                 r->sliding = 1;
                 r->slide_timer = KR_SLIDE_TIME;
                 spawn_burst(sim, r->x + 4.0f, r->y - 6.0f, 4, 240, 210, 150);
+                evts |= KR_EVT_SLIDE;
             } else if (r->vy < 560.0f) {
                 r->vy = 560.0f;
             }
@@ -255,15 +389,43 @@ void kr_sim_update(KrSim *sim, float dt_ms,
         if (r->x < 80.0f)  r->x = 80.0f;
         if (r->x > 520.0f) r->x = 520.0f;
 
+        /* Vertical physics + one-way platform landing */
+        float prev_y = r->y;
+        int landed_plat = 0;
         if (!r->on_ground) {
             r->vy += KR_GRAVITY * dt;
             r->y += r->vy * dt;
-            if (r->y >= KR_GROUND_Y) {
-                r->y = KR_GROUND_Y;
-                r->vy = 0.0f;
-                r->on_ground = 1;
-                spawn_burst(sim, r->x + 18.0f, KR_GROUND_Y - 2.0f, 4, 180, 220, 160);
+        }
+        if (r->vy >= 0.0f) {
+            for (int p = 0; p < KR_MAX_PLATFORMS; p++) {
+                const KrPlatform *pl = &sim->platforms[p];
+                if (r->x + KR_PLAYER_W > pl->x && r->x < pl->x + pl->w) {
+                    if (prev_y <= pl->y + 8.0f && r->y >= pl->y) {
+                        r->y = pl->y;
+                        r->vy = 0.0f;
+                        r->on_ground = 1;
+                        landed_plat = 1;
+                        break;
+                    }
+                }
             }
+        }
+        /* Step off platform if no longer overlapping */
+        if (r->on_ground && !landed_plat && r->y < KR_GROUND_Y - 1.0f) {
+            int on_any = 0;
+            for (int p = 0; p < KR_MAX_PLATFORMS; p++) {
+                const KrPlatform *pl = &sim->platforms[p];
+                if (r->x + KR_PLAYER_W > pl->x && r->x < pl->x + pl->w &&
+                    fabsf(r->y - pl->y) < 4.0f) {
+                    on_any = 1; break;
+                }
+            }
+            if (!on_any) r->on_ground = 0;
+        }
+        if (r->y >= KR_GROUND_Y) {
+            r->y = KR_GROUND_Y;
+            r->vy = 0.0f;
+            r->on_ground = 1;
         }
 
         float rh = r->sliding ? KR_SLIDE_H : KR_PLAYER_H;
@@ -272,36 +434,65 @@ void kr_sim_update(KrSim *sim, float dt_ms,
         float r_left = r->x;
         float r_right = r->x + KR_PLAYER_W;
 
-        /* Coin pickup */
+        /* Coins + Magnet pull */
         for (int c = 0; c < KR_MAX_COINS; c++) {
             if (!sim->coin_active[c]) continue;
             float cx = sim->coin_x[c];
             float cy = sim->coin_y[c];
+            if (r->magnet_timer > 0.0f) {
+                float dx = (r->x + 18.0f) - cx;
+                float dy = (r->y - 36.0f) - cy;
+                float dist2 = dx * dx + dy * dy;
+                if (dist2 < 240.0f * 240.0f && dist2 > 4.0f) {
+                    float dist = sqrtf(dist2);
+                    sim->coin_x[c] += (dx / dist) * 420.0f * dt;
+                    sim->coin_y[c] += (dy / dist) * 420.0f * dt;
+                    cx = sim->coin_x[c];
+                    cy = sim->coin_y[c];
+                }
+            }
             if (r_right > cx - 12.0f && r_left < cx + 12.0f &&
                 r_bot > cy - 12.0f && r_top < cy + 12.0f) {
                 sim->coin_active[c] = 0;
                 r->coins++;
                 spawn_burst(sim, cx, cy, 6, 255, 220, 64);
+                evts |= KR_EVT_COIN;
             }
         }
 
-        /* Obstacle collision */
-        for (int o = 0; o < KR_MAX_OBSTACLES; o++) {
-            float ox = sim->obstacle_x[o];
-            float o_left = ox;
-            float o_right = ox + 36.0f;
-            float o_top, o_bot;
-            if (sim->obstacle_kind[o] == 0) {
-                o_top = KR_GROUND_Y - 44.0f;
-                o_bot = KR_GROUND_Y;
-            } else {
-                o_top = KR_GROUND_Y - 120.0f;
-                o_bot = KR_GROUND_Y - 46.0f;
+        /* Powerups */
+        for (int p = 0; p < KR_MAX_POWERUPS; p++) {
+            KrPowerupItem *pw = &sim->powerups[p];
+            if (!pw->active) continue;
+            if (r_right > pw->x - 16.0f && r_left < pw->x + 16.0f &&
+                r_bot > pw->y - 16.0f && r_top < pw->y + 16.0f) {
+                pw->active = 0;
+                if (pw->type == KR_PWR_SHIELD)      r->shield_charges = 1;
+                else if (pw->type == KR_PWR_MAGNET) r->magnet_timer = 7.0f;
+                else if (pw->type == KR_PWR_DASH)   r->dash_timer = 2.0f;
+                spawn_burst(sim, pw->x, pw->y, 10, 120, 255, 210);
+                evts |= KR_EVT_POWERUP;
             }
+        }
+
+        /* Obstacles */
+        for (int o = 0; o < KR_MAX_OBSTACLES && r->alive; o++) {
+            float ox = sim->obstacle_x[o];
+            float o_left = ox, o_right = ox + 36.0f;
+            float o_top = (sim->obstacle_kind[o] == 0) ? (KR_GROUND_Y - 44.0f) : (KR_GROUND_Y - 120.0f);
+            float o_bot = (sim->obstacle_kind[o] == 0) ? KR_GROUND_Y : (KR_GROUND_Y - 46.0f);
             if (r_right > o_left && r_left < o_right && r_bot > o_top && r_top < o_bot) {
-                r->alive = 0;
-                spawn_burst(sim, r->x + 18.0f, r->y - 28.0f, 8, 255, 96, 84);
-                break;
+                handle_runner_hit(sim, r, &evts);
+            }
+        }
+
+        /* AI Enemies */
+        for (int e = 0; e < KR_MAX_ENEMIES && r->alive; e++) {
+            KrEnemy *en = &sim->enemies[e];
+            if (!en->active) continue;
+            if (r_right > en->x - 14.0f && r_left < en->x + 14.0f &&
+                r_bot > en->y - 14.0f && r_top < en->y + 14.0f) {
+                handle_runner_hit(sim, r, &evts);
             }
         }
 
@@ -315,8 +506,11 @@ void kr_sim_update(KrSim *sim, float dt_ms,
     if (sim->active_players == 1 && alive_count == 0) {
         sim->game_ended = 1;
         sim->winner = -1;
+        evts |= KR_EVT_END;
     } else if (sim->active_players == 2 && alive_count <= 1) {
         sim->game_ended = 1;
         sim->winner = (alive_count == 1) ? last_alive : 2;
+        evts |= KR_EVT_END;
     }
+    return evts;
 }
