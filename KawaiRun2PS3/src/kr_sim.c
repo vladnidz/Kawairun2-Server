@@ -247,7 +247,12 @@ uint32_t kr_sim_update(KrSim *sim, float dt_ms,
     float time_scale = (sim->time_slow_timer > 0.0f) ? 0.62f : 1.0f;
     float scroll_px = sim->current_speed * 42.0f * dt * time_scale;
 
-    /* Obstacles */
+    /* Obstacles — biome-tuned chunk spacing (Village/Castle/Caves/Factory/Ruins) */
+    static const float biome_gap[KR_BIOME_COUNT]   = { 340.0f, 300.0f, 275.0f, 255.0f, 240.0f };
+    static const float biome_hi_p[KR_BIOME_COUNT]  = { 0.45f,  0.52f,  0.62f,  0.50f,  0.56f };
+    int bi = (int)sim->biome;
+    if (bi < 0 || bi >= KR_BIOME_COUNT) bi = 0;
+
     float max_ox = 0.0f;
     for (int i = 0; i < KR_MAX_OBSTACLES; i++) {
         sim->obstacle_x[i] -= scroll_px;
@@ -257,8 +262,8 @@ uint32_t kr_sim_update(KrSim *sim, float dt_ms,
         if (sim->obstacle_x[i] < -80.0f) {
             float rnd = next_random(sim);
             float base = (max_ox > (float)KR_SCREEN_W) ? max_ox : (float)KR_SCREEN_W;
-            sim->obstacle_x[i] = base + 300.0f + rnd * 260.0f;
-            sim->obstacle_kind[i] = (rnd > 0.52f) ? 1 : 0;
+            sim->obstacle_x[i] = base + biome_gap[bi] + rnd * 210.0f;
+            sim->obstacle_kind[i] = (rnd > biome_hi_p[bi]) ? 1 : 0;
             max_ox = sim->obstacle_x[i];
         }
     }

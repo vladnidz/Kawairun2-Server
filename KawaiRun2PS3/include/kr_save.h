@@ -28,6 +28,8 @@ typedef struct {
     int losses;
     int total_jumps;
     int equipped_skin;      /* 0..KR_SKIN_COUNT-1 */
+    int part_hat;           /* 0=NONE, 1=CAP, 2=CROWN, 3=NINJA, 4=HALO */
+    int part_shoes;         /* 0=DARK, 1=RED, 2=GOLD, 3=CYAN */
     uint32_t unlocked_mask; /* bit i = skin i unlocked */
     int audio_muted;
     uint32_t checksum;      /* simple FNV-1a integrity check */

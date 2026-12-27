@@ -21,6 +21,15 @@ typedef enum {
 
 #define KR_AUDIO_SAMPLE_RATE 22050
 #define KR_MAX_VOICES        6
+#define KR_BGM_DIR           "/dev_hdd0/game/KR2P00001/USRDIR/music"
+
+typedef struct {
+    int loaded;
+    int16_t *pcm;       /* Mono S16 resampled to KR_AUDIO_SAMPLE_RATE */
+    int num_samples;
+    int cursor;
+    float volume;
+} KrBgmTrack;
 
 typedef struct {
     int active;
@@ -40,11 +49,14 @@ typedef struct {
     float master_volume;
     uint32_t rng_state;
     KrVoice voices[KR_MAX_VOICES];
+    KrBgmTrack bgm;
 } KrAudioEngine;
 
 void kr_audio_init(KrAudioEngine *eng);
 void kr_audio_play(KrAudioEngine *eng, KrSfxId id);
 void kr_audio_set_muted(KrAudioEngine *eng, int muted);
+int  kr_audio_load_bgm_wav(KrAudioEngine *eng, const char *path);
+void kr_audio_unload_bgm(KrAudioEngine *eng);
 void kr_audio_mix_s16(KrAudioEngine *eng, int16_t *out, int samples);
 
 /* Platform SDL2 hooks (compiled when KR_ENABLE_AUDIO is defined) */

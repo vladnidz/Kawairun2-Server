@@ -1,5 +1,7 @@
 #include "kr_audio.h"
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef KR_ENABLE_AUDIO
@@ -24,6 +26,107 @@ void kr_audio_init(KrAudioEngine *eng) {
 void kr_audio_set_muted(KrAudioEngine *eng, int muted) {
     if (!eng) return;
     eng->muted = muted ? 1 : 0;
+}
+
+static uint16_t rd_le16(const uint8_t *p) {
+    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+}
+
+static uint32_t rd_le32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+void kr_audio_unload_bgm(KrAudioEngine *eng) {
+    if (!eng) return;
+    if (eng->bgm.pcm) {
+        free(eng->bgm.pcm);
+    }
+    memset(&eng->bgm, 0, sizeof(eng->bgm));
+}
+
+int kr_audio_load_bgm_wav(KrAudioEngine *eng, const char *path) {
+    if (!eng || !path) return -1;
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return -1;
+
+    uint8_t hdr[12];
+    if (fread(hdr, 1, 12, fp) != 12 ||
+        memcmp(hdr, "RIFF", 4) != 0 || memcmp(hdr + 8, "WAVE", 4) != 0) {
+        fclose(fp);
+        return -1;
+    }
+
+    int channels = 0, sample_rate = 0, bits = 0;
+    uint32_t data_size = 0;
+    long data_pos = 0;
+
+    while (!feof(fp)) {
+        uint8_t ch[8];
+        if (fread(ch, 1, 8, fp) != 8) break;
+        uint32_t sz = rd_le32(ch + 4);
+        if (memcmp(ch, "fmt ", 4) == 0 && sz >= 16) {
+            uint8_t fmt[16];
+            if (fread(fmt, 1, 16, fp) != 16) break;
+            if (rd_le16(fmt) != 1) { fclose(fp); return -1; } /* PCM only */
+            channels = (int)rd_le16(fmt + 2);
+            sample_rate = (int)rd_le32(fmt + 4);
+            bits = (int)rd_le16(fmt + 14);
+            if (sz > 16) fseek(fp, (long)(sz - 16), SEEK_CUR);
+        } else if (memcmp(ch, "data", 4) == 0) {
+            data_pos = ftell(fp);
+            data_size = sz;
+            break;
+        } else {
+            fseek(fp, (long)sz, SEEK_CUR);
+        }
+    }
+
+    if (channels < 1 || channels > 2 || bits != 16 || sample_rate <= 0 || data_size == 0) {
+        fclose(fp);
+        return -1;
+    }
+
+    /* Cap loaded PCM to ~16 MB (~6 min mono 22kHz) for PS3 RAM safety */
+    uint32_t frame_bytes = (uint32_t)(channels * 2);
+    uint32_t total_frames = data_size / frame_bytes;
+    double step = (double)sample_rate / (double)KR_AUDIO_SAMPLE_RATE;
+    uint32_t out_samples = (uint32_t)((double)total_frames / step);
+    if (out_samples == 0 || out_samples > 8 * 1024 * 1024u) {
+        if (out_samples > 8 * 1024 * 1024u) out_samples = 8 * 1024 * 1024u;
+        else { fclose(fp); return -1; }
+    }
+
+    int16_t *pcm = (int16_t *)malloc((size_t)out_samples * sizeof(int16_t));
+    if (!pcm) { fclose(fp); return -1; }
+
+    fseek(fp, data_pos, SEEK_SET);
+    uint8_t *raw = (uint8_t *)malloc((size_t)total_frames * frame_bytes);
+    if (!raw) { free(pcm); fclose(fp); return -1; }
+    size_t got = fread(raw, 1, (size_t)total_frames * frame_bytes, fp);
+    fclose(fp);
+
+    uint32_t got_frames = (uint32_t)(got / frame_bytes);
+    for (uint32_t i = 0; i < out_samples; i++) {
+        uint32_t src = (uint32_t)((double)i * step);
+        if (src >= got_frames) src = got_frames - 1;
+        const uint8_t *p = raw + (size_t)src * frame_bytes;
+        int32_t s = (int16_t)rd_le16(p);
+        if (channels == 2) {
+            int32_t r = (int16_t)rd_le16(p + 2);
+            s = (s + r) / 2;
+        }
+        pcm[i] = (int16_t)s;
+    }
+    free(raw);
+
+    kr_audio_unload_bgm(eng);
+    eng->bgm.pcm = pcm;
+    eng->bgm.num_samples = (int)out_samples;
+    eng->bgm.cursor = 0;
+    eng->bgm.volume = 0.28f;
+    eng->bgm.loaded = 1;
+    return 0;
 }
 
 void kr_audio_play(KrAudioEngine *eng, KrSfxId id) {
@@ -97,6 +200,13 @@ void kr_audio_mix_s16(KrAudioEngine *eng, int16_t *out, int samples) {
             v->elapsed += dt;
             mix += s * env * v->volume;
         }
+        /* Mix looping official WAV BGM underneath SFX */
+        if (eng->bgm.loaded && eng->bgm.pcm && eng->bgm.num_samples > 0) {
+            float bg = (float)eng->bgm.pcm[eng->bgm.cursor] / 32768.0f;
+            mix += bg * eng->bgm.volume;
+            eng->bgm.cursor++;
+            if (eng->bgm.cursor >= eng->bgm.num_samples) eng->bgm.cursor = 0;
+        }
         mix *= eng->master_volume;
         if (mix > 1.0f) mix = 1.0f;
         if (mix < -1.0f) mix = -1.0f;
@@ -125,11 +235,11 @@ int kr_audio_start_sdl(KrAudioEngine *eng) {
 }
 
 void kr_audio_stop_sdl(KrAudioEngine *eng) {
-    (void)eng;
 #ifdef KR_ENABLE_AUDIO
     if (g_dev != 0) {
         SDL_CloseAudioDevice(g_dev);
         g_dev = 0;
     }
 #endif
+    kr_audio_unload_bgm(eng);
 }

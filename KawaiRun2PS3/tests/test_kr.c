@@ -204,6 +204,25 @@ static void test_audio_and_uservars(void) {
     assert(sim.countdown_timer > 2.5f);
     uint32_t ev = kr_sim_update(&sim, 50.0f, 0, 0, 0, 0);
     assert(ev & KR_EVT_COUNTDOWN);
+    /* Test WAV BGM loader with a tiny synthetic 16-bit mono PCM WAV */
+    const char *wpath = "/tmp/kr_test_bgm.wav";
+    FILE *wf = fopen(wpath, "wb");
+    assert(wf != NULL);
+    uint8_t whdr[44] = {
+        'R','I','F','F', 36+8,0,0,0, 'W','A','V','E',
+        'f','m','t',' ', 16,0,0,0, 1,0, 1,0,
+        0x22,0x56,0,0, 0x44,0xAC,0,0, 2,0, 16,0,
+        'd','a','t','a', 8,0,0,0
+    };
+    int16_t wsmp[4] = { 1000, -1000, 2000, -2000 };
+    fwrite(whdr, 1, 44, wf);
+    fwrite(wsmp, 2, 4, wf);
+    fclose(wf);
+    assert(kr_audio_load_bgm_wav(&audio, wpath) == 0);
+    assert(audio.bgm.loaded == 1 && audio.bgm.num_samples == 4);
+    kr_audio_unload_bgm(&audio);
+    remove(wpath);
+
     printf("PASS: test_audio_and_uservars\n");
 }
 

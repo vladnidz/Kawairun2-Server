@@ -31,7 +31,7 @@ uint32_t kr_save_compute_checksum(const KrSaveData *s) {
     int vals[] = {
         s->version, s->total_coins, s->best_distance, s->highest_biome,
         s->matches_played, s->wins, s->losses, s->total_jumps,
-        s->equipped_skin, (int)s->unlocked_mask, s->audio_muted
+        s->equipped_skin, s->part_hat, s->part_shoes, (int)s->unlocked_mask, s->audio_muted
     };
     for (size_t i = 0; i < sizeof(vals) / sizeof(vals[0]); i++) {
         uint32_t v = (uint32_t)vals[i];
@@ -122,6 +122,8 @@ int kr_save_write(const KrSaveData *s, const char *path) {
     fprintf(fp, "losses=%d\n", s->losses);
     fprintf(fp, "jumps=%d\n", s->total_jumps);
     fprintf(fp, "skin=%d\n", s->equipped_skin);
+    fprintf(fp, "hat=%d\n", s->part_hat);
+    fprintf(fp, "shoes=%d\n", s->part_shoes);
     fprintf(fp, "unlocked=%u\n", s->unlocked_mask | 1u);
     fprintf(fp, "muted=%d\n", s->audio_muted ? 1 : 0);
     fprintf(fp, "checksum=%u\n", csum);
@@ -189,6 +191,10 @@ int kr_save_load(KrSaveData *s, const char *path) {
             tmp.total_jumps = v; got_any = 1;
         } else if (sscanf(line, "skin=%d", &v) == 1 && v >= 0 && v < KR_SKIN_COUNT) {
             tmp.equipped_skin = v; got_any = 1;
+        } else if (sscanf(line, "hat=%d", &v) == 1 && v >= 0 && v <= 4) {
+            tmp.part_hat = v; got_any = 1;
+        } else if (sscanf(line, "shoes=%d", &v) == 1 && v >= 0 && v <= 3) {
+            tmp.part_shoes = v; got_any = 1;
         } else if (sscanf(line, "unlocked=%u", &u) == 1) {
             tmp.unlocked_mask = u | 1u; got_any = 1;
         } else if (sscanf(line, "muted=%d", &v) == 1) {

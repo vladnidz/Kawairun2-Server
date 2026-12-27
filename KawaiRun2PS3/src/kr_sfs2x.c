@@ -464,6 +464,41 @@ static void parse_sys_payload(KrSfsReader *r, int ctrl, int act, KrSfsEvent *evt
             } else {
                 r_skip_value(r, t);
             }
+        } else if (ctrl == SFS_CTRL_SYSTEM && act == SFS_ACT_USER_VARS_UPD) {
+            if (strcmp(k, "u") == 0 && t == SFS_TYPE_INT) {
+                evt->id = r_i32(r);
+            } else if (strcmp(k, "vl") == 0 && t == SFS_TYPE_SFS_ARRAY) {
+                uint16_t cnt = r_u16(r);
+                for (uint16_t j = 0; j < cnt && !r->err; j++) {
+                    uint8_t et = r_u8(r);
+                    if (et != SFS_TYPE_SFS_ARRAY) { r_skip_value(r, et); continue; }
+                    uint16_t flen = r_u16(r);
+                    char vname[32] = "";
+                    int found_pos = 0;
+                    for (uint16_t f = 0; f < flen && !r->err; f++) {
+                        uint8_t ft = r_u8(r);
+                        if (f == 0 && ft == SFS_TYPE_UTF_STRING) {
+                            r_str(r, vname, sizeof(vname));
+                            if (strcmp(vname, "kr_pos") == 0) found_pos = 1;
+                        } else if (f == 2 && found_pos && ft == SFS_TYPE_SFS_OBJECT) {
+                            uint16_t pn = r_u16(r);
+                            for (uint16_t pi = 0; pi < pn && !r->err; pi++) {
+                                char pk[16]; r_str(r, pk, sizeof(pk));
+                                uint8_t pt = r_u8(r);
+                                if (strcmp(pk, "x") == 0 && pt == SFS_TYPE_FLOAT) evt->remote_x = r_f32(r);
+                                else if (strcmp(pk, "y") == 0 && pt == SFS_TYPE_FLOAT) evt->remote_y = r_f32(r);
+                                else if (strcmp(pk, "s") == 0 && pt == SFS_TYPE_INT) evt->remote_state = r_i32(r);
+                                else r_skip_value(r, pt);
+                            }
+                            evt->type = KR_SFS_EVT_REMOTE_POS;
+                        } else {
+                            r_skip_value(r, ft);
+                        }
+                    }
+                }
+            } else {
+                r_skip_value(r, t);
+            }
         } else {
             r_skip_value(r, t);
         }
@@ -809,6 +844,11 @@ int kr_sfs_client_poll(KrSfsClient *c, KrSfsEvent *out_evt) {
             break;
         case KR_SFS_EVT_SAVE_RECIEVE:
             snprintf(c->status, sizeof(c->status), "CLOUD SAVE RECEIVED");
+            break;
+        case KR_SFS_EVT_REMOTE_POS:
+            c->remote_x = out_evt->remote_x;
+            c->remote_y = out_evt->remote_y;
+            c->remote_state = out_evt->remote_state;
             break;
         default:
             break;

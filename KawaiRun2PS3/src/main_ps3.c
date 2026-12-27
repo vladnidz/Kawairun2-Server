@@ -309,18 +309,40 @@ static void draw_runner(SDL_Renderer *r, const KrRunner *ru, int idx, const KrSa
 
     int swing = ru->on_ground ? (int)(sinf(ru->anim_phase) * 9.0f) : 6;
     int ry = (int)ru->y - 72;
-    /* Legs */
-    draw_rect(r, rx + 6 + swing, ry + 48, 9, 24, 42, 48, 66, 255);
-    draw_rect(r, rx + 20 - swing, ry + 48, 9, 24, 42, 48, 66, 255);
+    int shoe_id = (idx == 0 && save) ? save->part_shoes : 0;
+    uint8_t shr = (shoe_id == 1) ? 235 : (shoe_id == 2 ? 255 : (shoe_id == 3 ? 64 : 42));
+    uint8_t shg = (shoe_id == 1) ?  64 : (shoe_id == 2 ? 210 : (shoe_id == 3 ? 220 : 48));
+    uint8_t shb = (shoe_id == 1) ?  72 : (shoe_id == 2 ?  48 : (shoe_id == 3 ? 255 : 66));
+    /* Legs + customizable shoes */
+    draw_rect(r, rx + 6 + swing, ry + 48, 9, 19, 42, 48, 66, 255);
+    draw_rect(r, rx + 20 - swing, ry + 48, 9, 19, 42, 48, 66, 255);
+    draw_rect(r, rx + 6 + swing, ry + 67, 11, 5, shr, shg, shb, 255);
+    draw_rect(r, rx + 20 - swing, ry + 67, 11, 5, shr, shg, shb, 255);
     /* Torso */
     draw_rect(r, rx + 4, ry + 22, 28, 28, cr, cg, cb, 255);
     /* Head + headband */
     draw_rect(r, rx + 6, ry, 24, 22, 255, 224, 189, 255);
     draw_rect(r, rx + 4, ry + 4, 28, 5, br, bg, bb, 255);
     draw_rect(r, rx - 6, ry + 6, 10, 4, br, bg, bb, 255);
+    /* Customizable hat (0=NONE, 1=CAP, 2=CROWN, 3=NINJA, 4=HALO) */
+    if (idx == 0 && save) {
+        if (save->part_hat == 1) {
+            draw_rect(r, rx + 4, ry - 6, 26, 7, br, bg, bb, 255);
+            draw_rect(r, rx + 22, ry - 2, 14, 3, br, bg, bb, 255);
+        } else if (save->part_hat == 2) {
+            draw_rect(r, rx + 6, ry - 8, 24, 8, 255, 215, 56, 255);
+            draw_rect(r, rx + 6, ry - 13, 5, 5, 255, 240, 120, 255);
+            draw_rect(r, rx + 15, ry - 14, 6, 6, 255, 240, 120, 255);
+            draw_rect(r, rx + 25, ry - 13, 5, 5, 255, 240, 120, 255);
+        } else if (save->part_hat == 3) {
+            draw_rect(r, rx + 3, ry - 5, 30, 8, 28, 32, 48, 255);
+        } else if (save->part_hat == 4) {
+            draw_rect(r, rx + 6, ry - 12, 24, 4, 255, 248, 170, 255);
+        }
+    }
     /* Eye */
     draw_rect(r, rx + 22, ry + 11, 4, 4, 20, 20, 28, 255);
-    draw_text(r, rx + 6, ry - 20, 2, lbl, cr, cg, cb);
+    draw_text(r, rx + 6, ry - 26, 2, lbl, cr, cg, cb);
 }
 
 static void render_game(SDL_Renderer *r, const KrSim *sim, const KrInputSystem *input, const KrSaveData *save) {
@@ -421,15 +443,26 @@ static void render_game(SDL_Renderer *r, const KrSim *sim, const KrInputSystem *
         for (int i = 0; i < sim->remote_count && i < 4; i++) {
             if (sim->remote_names[i][0] == '\0' || strcmp(sim->remote_names[i], "null") == 0) continue;
             if (save && save->username[0] && strcmp(sim->remote_names[i], save->username) == 0) continue;
-            int ox = 170 - (i % 3) * 48;
-            int oy = 560 - 72;
+            int ox = sim->remote_has_pos[i] ? (int)sim->remote_x[i] : (170 - (i % 3) * 48);
+            int oy = sim->remote_has_pos[i] ? ((int)sim->remote_y[i] - 72) : (560 - 72);
+            if (ox < 20) ox = 20;
+            if (ox > KR_SCREEN_W - 60) ox = KR_SCREEN_W - 60;
+            if (oy < 80) oy = 80;
+            if (oy > 560 - 18) oy = 560 - 18;
             const KrSkinDef *rsk = kr_skin_get((i + 1) % KR_SKIN_COUNT);
-            int sw = (int)(sinf(sim->current_x * 0.08f + (float)i * 1.4f) * 8.0f);
-            draw_rect(r, ox + 6 + sw, oy + 48, 8, 24, 52, 56, 74, 255);
-            draw_rect(r, ox + 20 - sw, oy + 48, 8, 24, 52, 56, 74, 255);
-            draw_rect(r, ox + 4, oy + 22, 26, 26, rsk->body_r, rsk->body_g, rsk->body_b, 200);
-            draw_rect(r, ox + 6, oy, 22, 20, 255, 224, 189, 220);
-            draw_rect(r, ox + 4, oy + 4, 26, 4, rsk->band_r, rsk->band_g, rsk->band_b, 255);
+            int rst = sim->remote_has_pos[i] ? sim->remote_state[i] : 0;
+            if (rst == 3) {
+                draw_rect(r, ox, oy + 54, 34, 16, 120, 120, 130, 200);
+            } else if (rst == 2) {
+                draw_rect(r, ox - 4, oy + 42, 42, 18, rsk->body_r, rsk->body_g, rsk->body_b, 200);
+            } else {
+                int sw = (int)(sinf(sim->current_x * 0.08f + (float)i * 1.4f) * 8.0f);
+                draw_rect(r, ox + 6 + sw, oy + 48, 8, 24, 52, 56, 74, 255);
+                draw_rect(r, ox + 20 - sw, oy + 48, 8, 24, 52, 56, 74, 255);
+                draw_rect(r, ox + 4, oy + 22, 26, 26, rsk->body_r, rsk->body_g, rsk->body_b, 200);
+                draw_rect(r, ox + 6, oy, 22, 20, 255, 224, 189, 220);
+                draw_rect(r, ox + 4, oy + 4, 26, 4, rsk->band_r, rsk->band_g, rsk->band_b, 255);
+            }
             draw_text(r, ox - 8, oy - 20, 2, sim->remote_names[i], 220, 235, 255);
         }
     }
@@ -546,7 +579,13 @@ static void render_skin_store(SDL_Renderer *r, const KrInputSystem *input, const
         else snprintf(st, sizeof(st), "%d COINS (X=BUY)", sk->cost);
         draw_text(r, 820, y + 18, 2, st, eq ? 120 : (owned ? 180 : 255), eq ? 255 : (owned ? 235 : 210), 120);
     }
-    draw_text(r, 60, 668, 2, "UP/DOWN: BROWSE   X: BUY/EQUIP   O: BACK", 190, 200, 225);
+    static const char *hat_names[5] = { "NONE", "CAP", "CROWN", "NINJA", "HALO" };
+    static const char *shoe_names[4] = { "DARK", "RED", "GOLD", "CYAN" };
+    char parts_line[96];
+    snprintf(parts_line, sizeof(parts_line), "HAT(L1/R1): %s   SHOES(L2/R2): %s",
+             hat_names[save->part_hat % 5], shoe_names[save->part_shoes % 4]);
+    draw_text(r, 60, 624, 2, parts_line, 180, 235, 255);
+    draw_text(r, 60, 668, 2, "UP/DOWN: SKIN   X: BUY/EQUIP   L1/R1: HAT   L2/R2: SHOES   O: BACK", 190, 200, 225);
 }
 
 static void render_profile(SDL_Renderer *r, const KrInputSystem *input,
@@ -651,6 +690,10 @@ int main(int argc, char **argv) {
     kr_sim_init(&sim, 2);
     kr_sfs_client_init(&sfs);
     kr_audio_init(&audio);
+    if (kr_audio_load_bgm_wav(&audio, KR_BGM_DIR "/bg.wav") == 0 ||
+        kr_audio_load_bgm_wav(&audio, KR_BGM_DIR "/kr1-forest-hd.wav") == 0) {
+        log_msg("[KR2] Official WAV BGM loaded from PS3 HDD");
+    }
     kr_audio_start_sdl(&audio);
     kr_save_init(&save);
     int load_rc = kr_save_load_safe(&save, KR_SAVE_PATH, KR_SAVE_BAK_PATH);
@@ -705,6 +748,12 @@ int main(int argc, char **argv) {
                 log_msg("[KR2] Online match started via AddReady");
             } else if (sevt.type == KR_SFS_EVT_BG_SYNC && sim.online_synced) {
                 kr_sim_apply_server_sync(&sim, sevt.bg_x, sevt.bg_speed);
+            } else if (sevt.type == KR_SFS_EVT_REMOTE_POS && sim.online_synced) {
+                int slot = (sevt.id >= 0) ? (sevt.id % 4) : 1;
+                sim.remote_x[slot] = sevt.remote_x;
+                sim.remote_y[slot] = sevt.remote_y;
+                sim.remote_state[slot] = sevt.remote_state;
+                sim.remote_has_pos[slot] = 1;
             } else if (sevt.type == KR_SFS_EVT_USER_ORDER) {
                 sim.remote_count = sevt.user_order_count;
                 for (int i = 0; i < sevt.user_order_count && i < 4; i++) {
@@ -889,6 +938,22 @@ int main(int argc, char **argv) {
                 } else {
                     kr_audio_play(&audio, KR_SFX_HIT);
                 }
+            } else if (p1_btn & (1u << KR_BTN_L1)) {
+                save.part_hat = (save.part_hat + 4) % 5;
+                kr_save_write_atomic(&save, KR_SAVE_PATH, KR_SAVE_BAK_PATH);
+                kr_audio_play(&audio, KR_SFX_MENU_MOVE);
+            } else if (p1_btn & (1u << KR_BTN_R1)) {
+                save.part_hat = (save.part_hat + 1) % 5;
+                kr_save_write_atomic(&save, KR_SAVE_PATH, KR_SAVE_BAK_PATH);
+                kr_audio_play(&audio, KR_SFX_MENU_MOVE);
+            } else if (p1_btn & (1u << KR_BTN_L2)) {
+                save.part_shoes = (save.part_shoes + 3) % 4;
+                kr_save_write_atomic(&save, KR_SAVE_PATH, KR_SAVE_BAK_PATH);
+                kr_audio_play(&audio, KR_SFX_MENU_MOVE);
+            } else if (p1_btn & (1u << KR_BTN_R2)) {
+                save.part_shoes = (save.part_shoes + 1) % 4;
+                kr_save_write_atomic(&save, KR_SAVE_PATH, KR_SAVE_BAK_PATH);
+                kr_audio_play(&audio, KR_SFX_MENU_MOVE);
             } else if (p1_btn & (1u << KR_BTN_CIRCLE)) {
                 menu.screen = KR_SCREEN_MAIN_MENU;
                 kr_audio_play(&audio, KR_SFX_MENU_MOVE);

@@ -108,6 +108,10 @@ typedef struct {
     int winner;             /* -1 = none, 0 = P1, 1 = P2, 2 = draw */
     char online_result[16]; /* "win" / "lose" / "fail" */
     char remote_names[4][32];
+    float remote_x[4];
+    float remote_y[4];
+    int remote_state[4];    /* 0=run, 1=jump, 2=slide, 3=dead */
+    int remote_has_pos[4];
     int remote_count;
 
     /* World entities */
