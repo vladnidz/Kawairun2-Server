@@ -64,7 +64,8 @@ typedef enum {
     KR_SFS_EVT_USER_ORDER,
     KR_SFS_EVT_STATS,
     KR_SFS_EVT_SAVE_RECIEVE,
-    KR_SFS_EVT_REMOTE_POS
+    KR_SFS_EVT_REMOTE_POS,
+    KR_SFS_EVT_COIN_SEND
 } KrSfsEventType;
 
 typedef struct {
@@ -77,9 +78,12 @@ typedef struct {
     int stat_users;       /* AskStats -> Stats.users */
     int stat_versus;      /* AskStats -> Stats.versus */
     int stat_tagteam;     /* AskStats -> Stats.tagteam */
+    int coins_delta;      /* CoinSend amount */
     float remote_x;       /* Live opponent pos.x */
     float remote_y;       /* Live opponent pos.y */
     int remote_state;     /* 0=run, 1=jump, 2=slide, 3=dead */
+    uint8_t save_bytes[512];
+    size_t save_len;
     char user_order[4][32];
     int user_order_count;
     float randoms[KR_RANDOMS_COUNT];
@@ -115,6 +119,9 @@ size_t kr_sfs_build_login(uint8_t *out, size_t out_cap,
                           const char *zone, const char *cver);
 size_t kr_sfs_build_join_room(uint8_t *out, size_t out_cap, const char *room_name);
 size_t kr_sfs_build_ext_req(uint8_t *out, size_t out_cap, const char *cmd, int room_id);
+size_t kr_sfs_build_create_account(uint8_t *out, size_t out_cap, const char *user, const char *pass);
+size_t kr_sfs_build_skin_req(uint8_t *out, size_t out_cap, const char *cmd, int skin_id);
+size_t kr_sfs_build_give_coins(uint8_t *out, size_t out_cap, const char *target_user, int amount);
 /* Exact GameRoomExtension.java UserVariables: deathStatus="respawnScreenFail" / messageString={message:...} */
 size_t kr_sfs_build_death_status(uint8_t *out, size_t out_cap, const char *status);
 size_t kr_sfs_build_msg_var(uint8_t *out, size_t out_cap, const char *message);
@@ -158,6 +165,8 @@ int  kr_sfs_client_connect_auth(KrSfsClient *c, const char *host, int port,
                                 const char *user, const char *pass);
 void kr_sfs_client_disconnect(KrSfsClient *c);
 int  kr_sfs_client_send_cmd(KrSfsClient *c, const char *cmd);
+int  kr_sfs_client_create_account(KrSfsClient *c, const char *user, const char *pass);
+int  kr_sfs_client_skin_cmd(KrSfsClient *c, const char *cmd, int skin_id);
 int  kr_sfs_client_send_save_sync(KrSfsClient *c);
 int  kr_sfs_client_send_pos(KrSfsClient *c, float x, float y, int state);
 int  kr_sfs_client_send_death(KrSfsClient *c);

@@ -199,6 +199,14 @@ static void test_audio_and_uservars(void) {
     assert(kr_sfs_decode_frame(buf, ns, &se) == 0);
     assert(se.type == KR_SFS_EVT_STATS && se.stat_users == 42 && se.stat_versus == 12 && se.stat_tagteam == 8);
 
+    /* CreateAccount, SkinStoreBuy, GiveCoins builders */
+    size_t n_ca = kr_sfs_build_create_account(buf, sizeof(buf), "ps3hero", "secret123");
+    assert(n_ca > 30 && buf[0] == 0x80);
+    size_t n_sk = kr_sfs_build_skin_req(buf, sizeof(buf), "SkinStoreBuy", 3);
+    assert(n_sk > 25 && buf[0] == 0x80);
+    size_t n_gc = kr_sfs_build_give_coins(buf, sizeof(buf), "friend1", 50);
+    assert(n_gc > 25 && buf[0] == 0x80);
+
     KrSim sim;
     kr_sim_init(&sim, 1);
     assert(sim.countdown_timer > 2.5f);

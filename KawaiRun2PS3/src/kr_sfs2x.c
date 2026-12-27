@@ -182,6 +182,56 @@ size_t kr_sfs_build_ext_req(uint8_t *out, size_t out_cap, const char *cmd, int r
     return kr_sfs_build_frame(out, out_cap, body, w.len);
 }
 
+size_t kr_sfs_build_create_account(uint8_t *out, size_t out_cap, const char *user, const char *pass) {
+    uint8_t body[384];
+    KrSfsWriter w;
+    kr_sfs_writer_init(&w, body, sizeof(body));
+    kr_sfs_write_i16(&w, 3);
+    kr_sfs_write_key_byte(&w, "c", SFS_CTRL_EXTENSION);
+    kr_sfs_write_key_short(&w, "a", SFS_ACT_EXT_REQ);
+    kr_sfs_write_key_obj_header(&w, "p", 3);
+    kr_sfs_write_key_str(&w, "c", "CreateAccount");
+    kr_sfs_write_key_int(&w, "r", -1);
+    kr_sfs_write_key_obj_header(&w, "p", 2);
+    kr_sfs_write_key_str(&w, "user", user ? user : "");
+    kr_sfs_write_key_str(&w, "pass", pass ? pass : "");
+    if (w.overflow) return 0;
+    return kr_sfs_build_frame(out, out_cap, body, w.len);
+}
+
+size_t kr_sfs_build_skin_req(uint8_t *out, size_t out_cap, const char *cmd, int skin_id) {
+    uint8_t body[256];
+    KrSfsWriter w;
+    kr_sfs_writer_init(&w, body, sizeof(body));
+    kr_sfs_write_i16(&w, 3);
+    kr_sfs_write_key_byte(&w, "c", SFS_CTRL_EXTENSION);
+    kr_sfs_write_key_short(&w, "a", SFS_ACT_EXT_REQ);
+    kr_sfs_write_key_obj_header(&w, "p", 3);
+    kr_sfs_write_key_str(&w, "c", cmd ? cmd : "SkinStoreMine");
+    kr_sfs_write_key_int(&w, "r", -1);
+    kr_sfs_write_key_obj_header(&w, "p", 1);
+    kr_sfs_write_key_int(&w, "skinId", skin_id);
+    if (w.overflow) return 0;
+    return kr_sfs_build_frame(out, out_cap, body, w.len);
+}
+
+size_t kr_sfs_build_give_coins(uint8_t *out, size_t out_cap, const char *target_user, int amount) {
+    uint8_t body[256];
+    KrSfsWriter w;
+    kr_sfs_writer_init(&w, body, sizeof(body));
+    kr_sfs_write_i16(&w, 3);
+    kr_sfs_write_key_byte(&w, "c", SFS_CTRL_EXTENSION);
+    kr_sfs_write_key_short(&w, "a", SFS_ACT_EXT_REQ);
+    kr_sfs_write_key_obj_header(&w, "p", 3);
+    kr_sfs_write_key_str(&w, "c", "GiveCoins");
+    kr_sfs_write_key_int(&w, "r", -1);
+    kr_sfs_write_key_obj_header(&w, "p", 2);
+    kr_sfs_write_key_str(&w, "user", target_user ? target_user : "");
+    kr_sfs_write_key_int(&w, "amount", amount);
+    if (w.overflow) return 0;
+    return kr_sfs_build_frame(out, out_cap, body, w.len);
+}
+
 /* Exact GameRoomExtension.java UserVariable: deathStatus = "respawnScreenFail" */
 size_t kr_sfs_build_death_status(uint8_t *out, size_t out_cap, const char *status) {
     uint8_t body[256];
@@ -412,6 +462,15 @@ static void parse_ext_payload(KrSfsReader *r, KrSfsEvent *evt) {
             evt->stat_versus = r_i32(r);
         } else if (strcmp(k, "tagteam") == 0 && t == SFS_TYPE_INT) {
             evt->stat_tagteam = r_i32(r);
+        } else if (strcmp(k, "amount") == 0 && t == SFS_TYPE_INT) {
+            evt->coins_delta = r_i32(r);
+        } else if (strcmp(k, "save") == 0 && t == SFS_TYPE_BYTE_ARRAY) {
+            int32_t blen = r_i32(r);
+            if (blen < 0 || r->pos + (size_t)blen > r->len) { r->err = 1; return; }
+            size_t copy = ((size_t)blen < sizeof(evt->save_bytes)) ? (size_t)blen : sizeof(evt->save_bytes);
+            if (copy > 0) memcpy(evt->save_bytes, r->data + r->pos, copy);
+            evt->save_len = copy;
+            r->pos += (size_t)blen;
         } else if (strcmp(k, "data") == 0 && t == SFS_TYPE_STR_ARRAY) {
             uint16_t cnt = r_u16(r);
             evt->user_order_count = (cnt < 4) ? cnt : 4;
@@ -519,6 +578,7 @@ static void parse_sys_payload(KrSfsReader *r, int ctrl, int act, KrSfsEvent *evt
         else if (strcmp(evt->cmd, "UserOrder") == 0)    evt->type = KR_SFS_EVT_USER_ORDER;
         else if (strcmp(evt->cmd, "Stats") == 0)        evt->type = KR_SFS_EVT_STATS;
         else if (strcmp(evt->cmd, "SaveRecieve") == 0)  evt->type = KR_SFS_EVT_SAVE_RECIEVE;
+        else if (strcmp(evt->cmd, "CoinSend") == 0)     evt->type = KR_SFS_EVT_COIN_SEND;
     }
 }
 
@@ -731,7 +791,37 @@ int kr_sfs_client_connect_auth(KrSfsClient *c, const char *host, int port,
 int kr_sfs_client_send_save_sync(KrSfsClient *c) {
     int rc = kr_sfs_client_send_cmd(c, "AskStats");
     kr_sfs_client_send_cmd(c, "SaveRequest");
+    kr_sfs_client_send_cmd(c, "CheckForCoins");
+    kr_sfs_client_send_cmd(c, "SkinStoreMine");
     return rc;
+}
+
+int kr_sfs_client_create_account(KrSfsClient *c, const char *user, const char *pass) {
+    if (!c) return -1;
+#ifdef KR_ENABLE_NET
+    if (c->sock < 0) return -1;
+    uint8_t pkt[384];
+    size_t n = kr_sfs_build_create_account(pkt, sizeof(pkt), user, pass);
+    if (n == 0) return -1;
+    return send_all(c->sock, pkt, n);
+#else
+    (void)user; (void)pass;
+    return -1;
+#endif
+}
+
+int kr_sfs_client_skin_cmd(KrSfsClient *c, const char *cmd, int skin_id) {
+    if (!c) return -1;
+#ifdef KR_ENABLE_NET
+    if (c->sock < 0) return -1;
+    uint8_t pkt[256];
+    size_t n = kr_sfs_build_skin_req(pkt, sizeof(pkt), cmd, skin_id);
+    if (n == 0) return -1;
+    return send_all(c->sock, pkt, n);
+#else
+    (void)cmd; (void)skin_id;
+    return -1;
+#endif
 }
 
 int kr_sfs_client_send_pos(KrSfsClient *c, float x, float y, int state) {

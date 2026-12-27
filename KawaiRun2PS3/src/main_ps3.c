@@ -350,12 +350,43 @@ static void render_game(SDL_Renderer *r, const KrSim *sim, const KrInputSystem *
     draw_rect(r, 0, 0, KR_SCREEN_W, 560, bp->sky_r, bp->sky_g, bp->sky_b, 255);
     draw_rect(r, 0, 260, KR_SCREEN_W, 300, bp->mid_r, bp->mid_g, bp->mid_b, 255);
 
-    /* Parallax 1500px background segments matching GameRoomExtension.java */
+    /* Parallax 1500px biome-specific silhouettes matching GameRoomExtension.java */
     int bg_offset = (int)fmodf(sim->current_x, KR_BG_SEGMENT_PX);
     for (int i = -1; i < 5; i++) {
         int px = i * 360 - (bg_offset % 360);
-        draw_rect(r, px, 410, 24, 150, bp->pillar_r, bp->pillar_g, bp->pillar_b, 255);
-        draw_rect(r, px - 28, 376, 80, 36, bp->top_r, bp->top_g, bp->top_b, 255);
+        if (sim->biome == KR_BIOME_VILLAGE) {
+            /* Houses with pitched roofs + trees */
+            draw_rect(r, px, 470, 96, 90, 148, 118, 88, 255);
+            draw_rect(r, px - 10, 444, 116, 28, 178, 72, 58, 255);
+            draw_rect(r, px + 18, 496, 22, 26, 255, 224, 120, 255);
+            draw_rect(r, px + 170, 480, 16, 80, 92, 62, 42, 255);
+            draw_rect(r, px + 142, 434, 72, 50, bp->top_r, bp->top_g, bp->top_b, 255);
+        } else if (sim->biome == KR_BIOME_CASTLE) {
+            /* Battlements & stone arch towers */
+            draw_rect(r, px, 350, 90, 210, bp->pillar_r, bp->pillar_g, bp->pillar_b, 255);
+            for (int b = 0; b < 4; b++) {
+                draw_rect(r, px + b * 24 - 2, 330, 16, 24, bp->top_r, bp->top_g, bp->top_b, 255);
+            }
+            draw_rect(r, px + 28, 420, 34, 52, 28, 30, 52, 255);
+        } else if (sim->biome == KR_BIOME_CAVES) {
+            /* Ceiling stalactites + glowing crystals */
+            draw_rect(r, px + 40, 0, 28, 120, bp->pillar_r, bp->pillar_g, bp->pillar_b, 255);
+            draw_rect(r, px + 48, 120, 12, 48, bp->top_r, bp->top_g, bp->top_b, 255);
+            draw_rect(r, px + 190, 506, 18, 54, 78, 210, 245, 255);
+            draw_rect(r, px + 210, 524, 14, 36, 120, 240, 255, 255);
+        } else if (sim->biome == KR_BIOME_FACTORY) {
+            /* Smokestacks & industrial girders */
+            draw_rect(r, px + 20, 340, 42, 220, bp->pillar_r, bp->pillar_g, bp->pillar_b, 255);
+            draw_rect(r, px + 14, 326, 54, 18, bp->top_r, bp->top_g, bp->top_b, 255);
+            draw_rect(r, px + 80, 440, 140, 14, 96, 82, 72, 255);
+            draw_rect(r, px + 100, 454, 12, 106, 82, 70, 62, 255);
+        } else {
+            /* Ruins broken columns & vines */
+            draw_rect(r, px + 16, 400, 36, 160, bp->pillar_r, bp->pillar_g, bp->pillar_b, 255);
+            draw_rect(r, px + 10, 390, 48, 14, bp->top_r, bp->top_g, bp->top_b, 255);
+            draw_rect(r, px + 120, 468, 36, 92, bp->pillar_r, bp->pillar_g, bp->pillar_b, 255);
+            draw_rect(r, px + 28, 404, 8, 66, 78, 168, 92, 255);
+        }
     }
 
     /* Ground */
@@ -754,6 +785,17 @@ int main(int argc, char **argv) {
                 sim.remote_y[slot] = sevt.remote_y;
                 sim.remote_state[slot] = sevt.remote_state;
                 sim.remote_has_pos[slot] = 1;
+            } else if (sevt.type == KR_SFS_EVT_COIN_SEND && sevt.coins_delta > 0) {
+                save.total_coins += sevt.coins_delta;
+                kr_save_write_atomic(&save, KR_SAVE_PATH, KR_SAVE_BAK_PATH);
+                kr_audio_play(&audio, KR_SFX_COIN);
+            } else if (sevt.type == KR_SFS_EVT_SAVE_RECIEVE && sevt.save_len > 0) {
+                FILE *cf = fopen(KR_SAVE_DIR "/cloud_save.bin", "wb");
+                if (cf) {
+                    fwrite(sevt.save_bytes, 1, sevt.save_len, cf);
+                    fclose(cf);
+                }
+                log_msg("[KR2] Cloud SaveRecieve persisted to cloud_save.bin");
             } else if (sevt.type == KR_SFS_EVT_USER_ORDER) {
                 sim.remote_count = sevt.user_order_count;
                 for (int i = 0; i < sevt.user_order_count && i < 4; i++) {
