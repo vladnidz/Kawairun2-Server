@@ -2,15 +2,25 @@
 #include <math.h>
 #include <string.h>
 
-#define KR_GROUND_Y    560.0f
-#define KR_JUMP_VEL   -690.0f
-#define KR_GRAVITY    1880.0f
-/* Exact extracted from FlxKeyboard-r2 JS engine (slideTime=1200, floatTime=1200) */
-#define KR_SLIDE_TIME   (KR_ORIG_SLIDE_TIME_MS / 1000.0f)
-#define KR_FLOAT_TIME   (KR_ORIG_FLOAT_TIME_MS / 1000.0f)
-#define KR_PLAYER_H     72.0f
-#define KR_SLIDE_H      36.0f
-#define KR_PLAYER_W     36.0f
+#define KR_GROUND_Y       560.0f
+/* Exact PlayerMultiplayer physics constants from GameEngine.js (45 FPS stage 750x400) */
+#define KR_ORIG_FPS       45.0f
+#define KR_STAGE_SX       (1280.0f / 750.0f)
+#define KR_STAGE_SY       (720.0f / 400.0f)
+#define KR_ORIG_X_SPEED   7.0f
+#define KR_ORIG_X_FRIC    0.8f
+#define KR_ORIG_X_MIN     (75.0f * KR_STAGE_SX)
+#define KR_ORIG_X_MAX     (680.0f * KR_STAGE_SX)
+#define KR_ORIG_JUMP_PUSH 22.0f
+#define KR_ORIG_JUMP_GRAV 1.5f
+#define KR_ORIG_RESET_GRV 1.15f
+#define KR_HOVER_TIME     0.150f
+#define KR_ROLL_PERM_TIME 0.700f
+#define KR_SLIDE_TIME     (KR_ORIG_SLIDE_TIME_MS / 1000.0f)
+#define KR_FLOAT_TIME     (KR_ORIG_FLOAT_TIME_MS / 1000.0f)
+#define KR_PLAYER_H       72.0f
+#define KR_SLIDE_H        36.0f
+#define KR_PLAYER_W       36.0f
 
 static float next_random(KrSim *sim) {
     float v = sim->randoms[sim->random_cursor % KR_RANDOMS_COUNT];
@@ -78,21 +88,30 @@ void kr_sim_reset_match(KrSim *sim) {
         KrRunner *r = &sim->runners[i];
         r->x = (i == 0) ? 260.0f : 190.0f;
         r->y = KR_GROUND_Y;
+        r->vx = 0.0f;
         r->vy = 0.0f;
         r->on_ground = 1;
         r->sliding = 0;
+        r->rolling = 0;
+        r->can_roll = 0;
         r->alive = (i < sim->active_players) ? 1 : 0;
         r->slide_timer = 0.0f;
+        r->roll_perm_timer = 0.0f;
         r->anim_phase = (float)i * 1.5f;
         r->jumps = 0;
         r->coins = 0;
         r->score = 0.0f;
         r->color_idx = i;
-        r->shield_charges = 1; /* Start with 1 rechargeable feel? No, clean 0 unless collected */
         r->shield_charges = 0;
         r->magnet_timer = 0.0f;
         r->dash_timer = 0.0f;
         r->dash_cooldown = 0.0f;
+        r->jump_push = 0.0f;
+        r->jump_grav = KR_ORIG_JUMP_GRAV;
+        r->hover_avail = 1;
+        r->hover_timer = 0.0f;
+        r->can_float = 1;
+        r->float_in_air = 0;
         r->float_timer = KR_FLOAT_TIME;
     }
 
@@ -368,53 +387,125 @@ uint32_t kr_sim_update(KrSim *sim, float dt_ms,
             evts |= KR_EVT_DASH;
         }
 
+        /* Exact PlayerMultiplayer physics (GameEngine.js @ 45 FPS) */
+        float ticks = dt * KR_ORIG_FPS;
+        float slow_c = (sim->time_slow_timer > 0.0f) ? 0.5f : 1.0f;
+
         if ((pressed[i] & (1u << KR_ACT_JUMP)) && r->on_ground) {
-            r->vy = KR_JUMP_VEL;
+            r->jump_push = KR_ORIG_JUMP_PUSH;
+            r->jump_grav = KR_ORIG_JUMP_GRAV;
+            r->hover_avail = 1;
+            r->hover_timer = 0.0f;
+            r->can_float = 1;
+            r->float_in_air = 0;
             r->on_ground = 0;
             r->sliding = 0;
+            r->rolling = 0;
+            r->can_roll = 0;
             r->slide_timer = 0.0f;
             r->jumps++;
             spawn_burst(sim, r->x + 18.0f, r->y - 4.0f, 5, 220, 235, 255);
             evts |= KR_EVT_JUMP;
+        } else if ((pressed[i] & (1u << KR_ACT_JUMP)) && !r->on_ground &&
+                   r->jump_push < 15.0f && !r->float_in_air && r->can_float) {
+            /* Exact air-float freeze (floatTime=1200ms) */
+            r->float_in_air = 1;
+            r->jump_push = 0.0f;
+            r->float_timer = KR_FLOAT_TIME;
+            r->can_float = 0;
+            spawn_burst(sim, r->x + 18.0f, r->y - 12.0f, 4, 180, 235, 255);
         }
 
+        /* Releasing Jump cancels hover plateau & resets gravity to 1.15 */
+        if (!r->on_ground && !(held[i] & (1u << KR_ACT_JUMP))) {
+            r->hover_avail = 0;
+            if (r->jump_grav == 0.0f) {
+                r->jump_grav = KR_ORIG_RESET_GRV;
+                r->hover_timer = 0.0f;
+            }
+        }
+
+        if (r->hover_timer > 0.0f) {
+            r->hover_timer -= dt;
+            if (r->hover_timer <= 0.0f) {
+                r->hover_timer = 0.0f;
+                r->jump_grav = KR_ORIG_RESET_GRV;
+            }
+        }
+        if (r->float_in_air) {
+            r->float_timer -= dt;
+            if (r->float_timer <= 0.0f) {
+                r->float_in_air = 0;
+                r->float_timer = 0.0f;
+            }
+        }
+
+        /* Slide & Roll combo (slideTime=1200ms, rollPermissionTime=700ms) */
         if (pressed[i] & (1u << KR_ACT_SLIDE)) {
-            if (r->on_ground) {
+            if (r->float_in_air) {
+                r->float_in_air = 0;
+                r->float_timer = 0.0f;
+            }
+            if (r->on_ground && !r->sliding && !r->can_roll) {
                 r->sliding = 1;
                 r->slide_timer = KR_SLIDE_TIME;
                 spawn_burst(sim, r->x + 4.0f, r->y - 6.0f, 4, 240, 210, 150);
                 evts |= KR_EVT_SLIDE;
-            } else if (r->vy < 560.0f) {
-                r->vy = 560.0f;
+            } else if (r->on_ground && r->can_roll && !r->rolling) {
+                r->rolling = 1;
+                r->sliding = 1;
+                r->can_roll = 0;
+                r->slide_timer = KR_SLIDE_TIME * 0.75f;
+                spawn_burst(sim, r->x + 12.0f, r->y - 8.0f, 6, 255, 220, 140);
+                evts |= KR_EVT_SLIDE;
+            } else if (!r->on_ground && r->jump_push > -18.0f) {
+                r->jump_push = -18.0f;
             }
         }
         if (r->sliding) {
             r->slide_timer -= dt;
-            if (r->slide_timer <= 0.0f && !(held[i] & (1u << KR_ACT_SLIDE))) {
+            if (!(held[i] & (1u << KR_ACT_SLIDE)) && r->slide_timer > 0.0f && !r->rolling) {
                 r->sliding = 0;
+                r->can_roll = 1;
+                r->roll_perm_timer = KR_ROLL_PERM_TIME;
+            } else if (r->slide_timer <= 0.0f && !(held[i] & (1u << KR_ACT_SLIDE))) {
+                r->sliding = 0;
+                r->rolling = 0;
+            }
+        }
+        if (r->can_roll) {
+            r->roll_perm_timer -= dt;
+            if (r->roll_perm_timer <= 0.0f) {
+                r->can_roll = 0;
+                r->roll_perm_timer = 0.0f;
             }
         }
 
-        float move_dx = 0.0f;
-        if (held[i] & (1u << KR_ACT_LEFT))  move_dx -= 220.0f * dt;
-        if (held[i] & (1u << KR_ACT_RIGHT)) move_dx += 220.0f * dt;
-        r->x += move_dx;
-        if (r->x < 80.0f)  r->x = 80.0f;
-        if (r->x > 520.0f) r->x = 520.0f;
+        /* Exact horizontal velocity + 0.8 friction per 45Hz tick */
+        if (held[i] & (1u << KR_ACT_RIGHT)) r->vx = KR_ORIG_X_SPEED * slow_c;
+        if (held[i] & (1u << KR_ACT_LEFT))  r->vx = -KR_ORIG_X_SPEED * slow_c;
+        r->x += r->vx * KR_STAGE_SX * ticks;
+        r->vx *= powf(KR_ORIG_X_FRIC, ticks);
+        if (r->x < KR_ORIG_X_MIN) r->x = KR_ORIG_X_MIN;
+        if (r->x > KR_ORIG_X_MAX) r->x = KR_ORIG_X_MAX;
 
-        /* Vertical physics + hover-float (floatTime=1200ms) + one-way platform landing */
+        /* Exact vertical integration with hover plateau & floatInAir */
         float prev_y = r->y;
         int landed_plat = 0;
         if (!r->on_ground) {
-            float g = KR_GRAVITY;
-            if (r->vy > 0.0f && (held[i] & (1u << KR_ACT_JUMP)) && r->float_timer > 0.0f) {
-                g = KR_GRAVITY * 0.25f;
-                r->float_timer -= dt;
+            if (r->jump_push < 10.0f && r->hover_avail) {
+                r->jump_push -= 5.0f;
+                r->jump_grav = 0.0f;
+                r->hover_avail = 0;
+                r->hover_timer = KR_HOVER_TIME;
             }
-            r->vy += g * dt;
-            r->y += r->vy * dt;
-        } else {
-            r->float_timer = KR_FLOAT_TIME;
+            if (!r->float_in_air) {
+                r->vy = -r->jump_push * KR_STAGE_SY * ticks;
+                r->y += r->vy;
+                r->jump_push -= r->jump_grav * ticks;
+            } else {
+                r->vy = 0.0f;
+            }
         }
         if (r->vy >= 0.0f) {
             for (int p = 0; p < KR_MAX_PLATFORMS; p++) {
@@ -423,14 +514,16 @@ uint32_t kr_sim_update(KrSim *sim, float dt_ms,
                     if (prev_y <= pl->y + 8.0f && r->y >= pl->y) {
                         r->y = pl->y;
                         r->vy = 0.0f;
+                        r->jump_push = 0.0f;
                         r->on_ground = 1;
+                        r->float_in_air = 0;
+                        r->can_float = 1;
                         landed_plat = 1;
                         break;
                     }
                 }
             }
         }
-        /* Step off platform if no longer overlapping */
         if (r->on_ground && !landed_plat && r->y < KR_GROUND_Y - 1.0f) {
             int on_any = 0;
             for (int p = 0; p < KR_MAX_PLATFORMS; p++) {
@@ -440,12 +533,19 @@ uint32_t kr_sim_update(KrSim *sim, float dt_ms,
                     on_any = 1; break;
                 }
             }
-            if (!on_any) r->on_ground = 0;
+            if (!on_any) {
+                r->on_ground = 0;
+                r->jump_push = 0.0f;
+                r->jump_grav = KR_ORIG_RESET_GRV;
+            }
         }
         if (r->y >= KR_GROUND_Y) {
             r->y = KR_GROUND_Y;
             r->vy = 0.0f;
+            r->jump_push = 0.0f;
             r->on_ground = 1;
+            r->float_in_air = 0;
+            r->can_float = 1;
         }
 
         float rh = r->sliding ? KR_SLIDE_H : KR_PLAYER_H;

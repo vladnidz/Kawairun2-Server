@@ -254,7 +254,7 @@ static void render_main_menu(SDL_Renderer *r, const KrMenu *menu, const KrInputS
 
     /* Top status strip */
     char pstat[64];
-    snprintf(pstat, sizeof(pstat), "P1:%s  P2:%s   V2.1.0",
+    snprintf(pstat, sizeof(pstat), "P1:%s  P2:%s   V2.2.0",
              input->state[0].connected ? "ON" : "OFF",
              input->state[1].connected ? "ON" : "OFF");
     draw_rect(r, 890, 18, 360, 38, 22, 34, 56, 255);

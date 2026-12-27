@@ -203,7 +203,7 @@ jobs:
       - name: Upload PS3 artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: kawairun2-ps3-v211
+          name: kawairun2-ps3-v220
           path: |
             KawaiRun2PS3/*.elf
             KawaiRun2PS3/*.self

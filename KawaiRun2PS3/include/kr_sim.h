@@ -44,11 +44,15 @@ typedef enum {
 typedef struct {
     float x;
     float y;
+    float vx;               /* Exact PlayerMultiplayer vx (xSpeed=7, *=0.8 friction) */
     float vy;
     int on_ground;
     int sliding;
+    int rolling;            /* Exact roll combo state after slide release */
+    int can_roll;           /* Exact rollPermissionTime=700ms window */
     int alive;
     float slide_timer;
+    float roll_perm_timer;
     float anim_phase;
     int jumps;
     int coins;
@@ -59,7 +63,14 @@ typedef struct {
     float magnet_timer;
     float dash_timer;
     float dash_cooldown;
-    float float_timer;      /* Exact floatTime=1200ms hover-glide */
+    /* Exact PlayerMultiplayer jump/hover/float state (GameEngine.js @ 45 FPS) */
+    float jump_push;        /* Starts at 22.0, decremented by jump_grav */
+    float jump_grav;        /* Starts at 1.5, 0 during 150ms hover, then 1.15 */
+    int hover_avail;        /* 1 until hover plateau triggered or jump released */
+    float hover_timer;      /* Exact hoverTime=150ms */
+    int can_float;          /* 1 until air-float used */
+    int float_in_air;       /* 1 while hovering motionless for floatTime=1200ms */
+    float float_timer;      /* Exact floatTime=1200ms */
 } KrRunner;
 
 typedef struct {

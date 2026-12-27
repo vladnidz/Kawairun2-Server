@@ -214,6 +214,29 @@ static void test_audio_and_uservars(void) {
     assert(sim.countdown_timer > 2.5f);
     uint32_t ev = kr_sim_update(&sim, 50.0f, 0, 0, 0, 0);
     assert(ev & KR_EVT_COUNTDOWN);
+
+    /* Test exact PlayerMultiplayer physics: jump_push=22, hoverTime=150ms, floatInAir, roll combo */
+    sim.countdown_timer = 0.0f;
+    uint32_t jev = kr_sim_update(&sim, 22.222f, (1u << KR_ACT_JUMP), (1u << KR_ACT_JUMP), 0, 0);
+    assert((jev & KR_EVT_JUMP) && sim.runners[0].on_ground == 0);
+    assert(fabsf(sim.runners[0].jump_push - 20.5f) < 0.2f);
+    /* Advance until jump_push drops < 10 to trigger hover plateau (gravity=0 for 150ms) */
+    for (int k = 0; k < 10; k++) {
+        kr_sim_update(&sim, 22.222f, 0, (1u << KR_ACT_JUMP), 0, 0);
+    }
+    assert(sim.runners[0].hover_avail == 0);
+    /* Trigger air-float freeze */
+    kr_sim_update(&sim, 22.222f, (1u << KR_ACT_JUMP), (1u << KR_ACT_JUMP), 0, 0);
+    assert(sim.runners[0].float_in_air == 1 && sim.runners[0].can_float == 0);
+    /* Release slide combo test */
+    kr_sim_reset_match(&sim);
+    sim.countdown_timer = 0.0f;
+    kr_sim_update(&sim, 22.222f, (1u << KR_ACT_SLIDE), (1u << KR_ACT_SLIDE), 0, 0);
+    assert(sim.runners[0].sliding == 1);
+    kr_sim_update(&sim, 22.222f, 0, 0, 0, 0);
+    assert(sim.runners[0].can_roll == 1 && sim.runners[0].sliding == 0);
+    kr_sim_update(&sim, 22.222f, (1u << KR_ACT_SLIDE), (1u << KR_ACT_SLIDE), 0, 0);
+    assert(sim.runners[0].rolling == 1);
     /* Test WAV BGM loader with a tiny synthetic 16-bit mono PCM WAV */
     const char *wpath = "/tmp/kr_test_bgm.wav";
     FILE *wf = fopen(wpath, "wb");
