@@ -20,6 +20,7 @@
 #include "kr_config.h"
 #include "kr_input.h"
 #include "kr_menu.h"
+#include "kr_sfs2x.h"
 #include "kr_sim.h"
 
 static volatile int g_running = 1;
@@ -265,25 +266,89 @@ static void render_controls(SDL_Renderer *r, const KrMenu *menu, const KrInputSy
     draw_text(r, 36, 684, 2, "L/R: SLOT OR EDIT VALUE   X: EDIT/OK   O: BACK", 170, 180, 205);
 }
 
-static void render_game(SDL_Renderer *r, const KrSim *sim, const KrInputSystem *input) {
-    /* Sky gradient bands */
-    draw_rect(r, 0, 0, KR_SCREEN_W, 560, 42, 68, 128, 255);
-    draw_rect(r, 0, 260, KR_SCREEN_W, 300, 72, 108, 175, 255);
+typedef struct {
+    uint8_t sky_r, sky_g, sky_b;
+    uint8_t mid_r, mid_g, mid_b;
+    uint8_t pillar_r, pillar_g, pillar_b;
+    uint8_t top_r, top_g, top_b;
+    uint8_t gnd_r, gnd_g, gnd_b;
+    uint8_t trim_r, trim_g, trim_b;
+} KrBiomePalette;
 
-    /* Parallax 1500px background markers matching GameRoomExtension.java */
+static const KrBiomePalette BIOMES[KR_BIOME_COUNT] = {
+    /* VILLAGE */ { 48, 88, 152,  82, 134, 198,  96, 128, 168,  68, 156,  86,  62, 46, 36,  92, 196,  92 },
+    /* CASTLE  */ { 38, 42,  76,  64,  70, 118,  82,  86, 122, 118, 120, 150,  58, 56, 68, 132, 136, 162 },
+    /* CAVES   */ { 22, 26,  44,  38,  46,  72,  54,  62,  90,  78,  96, 138,  42, 36, 48,  96, 180, 210 },
+    /* FACTORY */ { 58, 44,  48,  92,  66,  60, 108,  86,  72, 146, 102,  62,  48, 44, 42, 218, 152,  54 },
+    /* RUINS   */ { 46, 74,  82,  74, 116, 118,  92, 136, 124, 128, 174, 148,  64, 58, 46, 172, 188, 122 }
+};
+
+static void draw_runner(SDL_Renderer *r, const KrRunner *ru, int idx) {
+    int rx = (int)ru->x;
+    uint8_t cr = (idx == 0) ?  68 : 255;
+    uint8_t cg = (idx == 0) ? 220 : 118;
+    uint8_t cb = (idx == 0) ? 255 : 175;
+    const char *lbl = (idx == 0) ? "P1" : "P2";
+
+    if (!ru->alive) {
+        draw_rect(r, rx, (int)ru->y - 16, 38, 16, 120, 120, 130, 255);
+        return;
+    }
+
+    if (ru->sliding) {
+        int ry = (int)ru->y - 34;
+        draw_rect(r, rx - 4, ry + 8, 44, 18, cr, cg, cb, 255);
+        draw_rect(r, rx + 26, ry, 18, 18, 255, 224, 189, 255);
+        draw_rect(r, rx + 24, ry + 2, 22, 4, (idx == 0) ? 255 : 80, 90, (idx == 0) ? 70 : 255, 255);
+        draw_text(r, rx + 6, ry - 20, 2, lbl, cr, cg, cb);
+        return;
+    }
+
+    int swing = ru->on_ground ? (int)(sinf(ru->anim_phase) * 9.0f) : 6;
+    int ry = (int)ru->y - 72;
+    /* Legs */
+    draw_rect(r, rx + 6 + swing, ry + 48, 9, 24, 42, 48, 66, 255);
+    draw_rect(r, rx + 20 - swing, ry + 48, 9, 24, 42, 48, 66, 255);
+    /* Torso */
+    draw_rect(r, rx + 4, ry + 22, 28, 28, cr, cg, cb, 255);
+    /* Head + headband */
+    draw_rect(r, rx + 6, ry, 24, 22, 255, 224, 189, 255);
+    draw_rect(r, rx + 4, ry + 4, 28, 5, (idx == 0) ? 255 : 90, 92, (idx == 0) ? 72 : 255, 255);
+    draw_rect(r, rx - 6, ry + 6, 10, 4, (idx == 0) ? 255 : 90, 92, (idx == 0) ? 72 : 255, 255);
+    /* Eye */
+    draw_rect(r, rx + 22, ry + 11, 4, 4, 20, 20, 28, 255);
+    draw_text(r, rx + 6, ry - 20, 2, lbl, cr, cg, cb);
+}
+
+static void render_game(SDL_Renderer *r, const KrSim *sim, const KrInputSystem *input) {
+    const KrBiomePalette *bp = &BIOMES[sim->biome % KR_BIOME_COUNT];
+    draw_rect(r, 0, 0, KR_SCREEN_W, 560, bp->sky_r, bp->sky_g, bp->sky_b, 255);
+    draw_rect(r, 0, 260, KR_SCREEN_W, 300, bp->mid_r, bp->mid_g, bp->mid_b, 255);
+
+    /* Parallax 1500px background segments matching GameRoomExtension.java */
     int bg_offset = (int)fmodf(sim->current_x, KR_BG_SEGMENT_PX);
-    for (int i = -1; i < 4; i++) {
-        int px = i * 420 - (bg_offset % 420);
-        draw_rect(r, px, 420, 16, 140, 56, 86, 148, 255);
-        draw_rect(r, px - 30, 390, 76, 30, 96, 136, 198, 255);
+    for (int i = -1; i < 5; i++) {
+        int px = i * 360 - (bg_offset % 360);
+        draw_rect(r, px, 410, 24, 150, bp->pillar_r, bp->pillar_g, bp->pillar_b, 255);
+        draw_rect(r, px - 28, 376, 80, 36, bp->top_r, bp->top_g, bp->top_b, 255);
     }
 
     /* Ground */
-    draw_rect(r, 0, 560, KR_SCREEN_W, 160, 52, 42, 34, 255);
-    draw_rect(r, 0, 560, KR_SCREEN_W, 8, 92, 192, 92, 255);
+    draw_rect(r, 0, 560, KR_SCREEN_W, 160, bp->gnd_r, bp->gnd_g, bp->gnd_b, 255);
+    draw_rect(r, 0, 560, KR_SCREEN_W, 8, bp->trim_r, bp->trim_g, bp->trim_b, 255);
+
+    /* Coins */
+    for (int c = 0; c < KR_MAX_COINS; c++) {
+        if (!sim->coin_active[c]) continue;
+        int cx = (int)sim->coin_x[c];
+        int cy = (int)sim->coin_y[c];
+        if (cx < -20 || cx > KR_SCREEN_W + 20) continue;
+        draw_rect(r, cx - 10, cy - 10, 20, 20, 255, 210, 48, 255);
+        draw_rect(r, cx - 6, cy - 6, 12, 12, 255, 246, 160, 255);
+    }
 
     /* Obstacles */
-    for (int o = 0; o < 8; o++) {
+    for (int o = 0; o < KR_MAX_OBSTACLES; o++) {
         int ox = (int)sim->obstacle_x[o];
         if (ox < -60 || ox > KR_SCREEN_W + 60) continue;
         if (sim->obstacle_kind[o] == 0) {
@@ -295,32 +360,25 @@ static void render_game(SDL_Renderer *r, const KrSim *sim, const KrInputSystem *
         }
     }
 
+    /* Particles */
+    for (int i = 0; i < KR_MAX_PARTICLES; i++) {
+        const KrParticle *p = &sim->particles[i];
+        if (p->life <= 0.0f) continue;
+        draw_rect(r, (int)p->x, (int)p->y, 6, 6, p->r, p->g, p->b, 255);
+    }
+
     /* Runners */
     for (int i = 0; i < sim->active_players; i++) {
-        const KrRunner *ru = &sim->runners[i];
-        int rh = ru->sliding ? 36 : 72;
-        int rx = (int)ru->x;
-        int ry = (int)ru->y - rh;
-        if (!ru->alive) {
-            draw_rect(r, rx, ry + rh - 18, 36, 18, 120, 120, 130, 255);
-            continue;
-        }
-        if (i == 0) {
-            draw_rect(r, rx, ry, 36, rh, 68, 220, 255, 255);
-            draw_text(r, rx, ry - 20, 2, "P1", 150, 240, 255);
-        } else {
-            draw_rect(r, rx, ry, 36, rh, 255, 118, 175, 255);
-            draw_text(r, rx, ry - 20, 2, "P2", 255, 180, 215);
-        }
+        draw_runner(r, &sim->runners[i], i);
     }
 
     /* HUD */
-    draw_rect(r, 0, 0, KR_SCREEN_W, 60, 16, 20, 36, 220);
-    char hud[128];
-    snprintf(hud, sizeof(hud), "X:%d  SPEED:%.2f  BG:%d  P1:%s  P2:%s",
-             (int)sim->current_x, sim->current_speed, sim->completed_bgs,
-             input->state[0].connected ? "ON" : "OFF",
-             input->state[1].connected ? "ON" : "OFF");
+    draw_rect(r, 0, 0, KR_SCREEN_W, 60, 16, 20, 36, 225);
+    char hud[160];
+    snprintf(hud, sizeof(hud), "%s  SPD:%.1f  %s  P1:%dC  P2:%dC",
+             kr_biome_name(sim->biome), sim->current_speed,
+             sim->online_synced ? "ONLINE" : "LOCAL",
+             sim->runners[0].coins, sim->runners[1].coins);
     draw_text(r, 24, 20, 2, hud, 255, 235, 170);
 
     if (sim->is_paused) {
@@ -339,7 +397,34 @@ static void render_game(SDL_Renderer *r, const KrSim *sim, const KrInputSystem *
         draw_text(r, 390, 368, 2, "CROSS(X): RETRY   CIRCLE(O): MENU", 220, 225, 240);
     }
 
-    draw_text(r, 24, 682, 2, "CROSS/UP: JUMP   CIRCLE/DOWN: SLIDE   START: PAUSE", 220, 230, 245);
+    char pfoot[128];
+    snprintf(pfoot, sizeof(pfoot), "X/UP:JUMP  O/DOWN:SLIDE  START:PAUSE  P1:%s P2:%s",
+             input->state[0].connected ? "ON" : "OFF",
+             input->state[1].connected ? "ON" : "OFF");
+    draw_text(r, 24, 682, 2, pfoot, 220, 230, 245);
+}
+
+static void render_online_lobby(SDL_Renderer *r, const KrInputSystem *input, const KrSfsClient *net) {
+    draw_rect(r, 0, 0, KR_SCREEN_W, KR_SCREEN_H, 16, 18, 32, 255);
+    render_header(r, input);
+    draw_rect(r, 90, 128, 1100, 490, 26, 30, 52, 255);
+    draw_text(r, 130, 160, 3, "ONLINE MULTIPLAYER (SFS2X TCP)", 255, 220, 110);
+
+    char l1[128], l2[128], l3[128];
+    snprintf(l1, sizeof(l1), "SERVER: %s:%d  ZONE: %s", KR_SERVER_HOST, KR_SERVER_PORT, KR_SERVER_ZONE);
+    snprintf(l2, sizeof(l2), "STATUS: %s", net->status);
+    snprintf(l3, sizeof(l3), "USER: %s   ROOM: %s",
+             net->username[0] ? net->username : "-",
+             net->room_name[0] ? net->room_name : "-");
+    draw_text(r, 130, 232, 2, l1, 180, 215, 255);
+    draw_text(r, 130, 286, 2, l2, 120, 255, 170);
+    draw_text(r, 130, 340, 2, l3, 255, 235, 180);
+
+    draw_text(r, 130, 430, 2, "CROSS (X)    : CONNECT & LOGIN AS GUEST", 230, 235, 245);
+    draw_text(r, 130, 468, 2, "SQUARE ([])  : FIND PARTNER / CANCEL QUEUE", 230, 235, 245);
+    draw_text(r, 130, 506, 2, "TRIANGLE (^) : CREATE PRIVATE ROOM", 230, 235, 245);
+    draw_text(r, 130, 544, 2, "START        : SEND ADDREADY (START SYNCED RACE)", 230, 235, 245);
+    draw_text(r, 130, 582, 2, "CIRCLE (O)   : DISCONNECT & BACK", 255, 195, 120);
 }
 
 static void render_info_screen(SDL_Renderer *r, const KrInputSystem *input,
@@ -385,16 +470,34 @@ int main(int argc, char **argv) {
     KrInputSystem input;
     KrMenu menu;
     KrSim sim;
+    KrSfsClient sfs;
     kr_input_init(&input);
     kr_input_load_cfg(&input, KR_CFG_PATH);
     kr_menu_init(&menu);
     kr_sim_init(&sim, 2);
+    kr_sfs_client_init(&sfs);
 
     KrScreen prev_screen = menu.screen;
     u32 last_ticks = SDL_GetTicks();
 
     while (g_running) {
         sysUtilCheckCallback();
+
+        /* Poll live SFS2X TCP events whenever connected */
+        KrSfsEvent sevt;
+        while (kr_sfs_client_poll(&sfs, &sevt)) {
+            if (sevt.type == KR_SFS_EVT_ADD_READY) {
+                kr_sim_init(&sim, 1);
+                if (sfs.has_randoms) {
+                    kr_sim_seed_randoms(&sim, sfs.last_randoms, KR_RANDOMS_COUNT);
+                }
+                sim.online_synced = 1;
+                menu.screen = KR_SCREEN_LOCAL_2P;
+                log_msg("[KR2] Online match started via AddReady");
+            } else if (sevt.type == KR_SFS_EVT_BG_SYNC && sim.online_synced) {
+                kr_sim_apply_server_sync(&sim, sevt.bg_x, sevt.bg_speed);
+            }
+        }
 
         padInfo pinfo;
         memset(&pinfo, 0, sizeof(pinfo));
@@ -411,7 +514,7 @@ int main(int argc, char **argv) {
         last_ticks = now;
 
         if (menu.screen == KR_SCREEN_LOCAL_2P) {
-            if (prev_screen != KR_SCREEN_LOCAL_2P) {
+            if (prev_screen != KR_SCREEN_LOCAL_2P && !sim.online_synced) {
                 kr_sim_init(&sim, (menu.main_sel == KR_MAIN_PLAY_SOLO) ? 1 : 2);
             }
             uint32_t p1_btn = input.state[0].pressed_btn;
@@ -419,8 +522,12 @@ int main(int argc, char **argv) {
                 sim.is_paused = !sim.is_paused;
             }
             if ((sim.is_paused || sim.game_ended) && (p1_btn & (1u << KR_BTN_CIRCLE))) {
+                sim.online_synced = 0;
                 menu.screen = KR_SCREEN_MAIN_MENU;
             } else if (sim.game_ended && (p1_btn & (1u << KR_BTN_CROSS))) {
+                if (sim.online_synced) {
+                    kr_sfs_client_send_cmd(&sfs, "RestartGame");
+                }
                 kr_sim_reset_match(&sim);
             } else {
                 kr_sim_update(&sim, dt_ms,
@@ -428,24 +535,43 @@ int main(int argc, char **argv) {
                               input.state[1].pressed_act, input.state[1].held_act);
             }
             render_game(ren, &sim, &input);
+        } else if (menu.screen == KR_SCREEN_ONLINE_LOBBY) {
+            uint32_t p1_btn = input.state[0].pressed_btn;
+            if (p1_btn & (1u << KR_BTN_CIRCLE)) {
+                kr_sfs_client_disconnect(&sfs);
+                menu.screen = KR_SCREEN_MAIN_MENU;
+            } else if (p1_btn & (1u << KR_BTN_CROSS)) {
+                if (sfs.state == KR_NET_DISCONNECTED || sfs.state == KR_NET_ERROR) {
+                    kr_sfs_client_connect(&sfs, KR_SERVER_HOST, KR_SERVER_PORT);
+                }
+            } else if (p1_btn & (1u << KR_BTN_SQUARE)) {
+                if (sfs.state == KR_NET_LOBBY) {
+                    kr_sfs_client_send_cmd(&sfs, "FindPartner");
+                } else if (sfs.state == KR_NET_MATCHMAKING) {
+                    kr_sfs_client_send_cmd(&sfs, "StopFindPartner");
+                }
+            } else if (p1_btn & (1u << KR_BTN_TRIANGLE)) {
+                if (sfs.state == KR_NET_LOBBY) {
+                    kr_sfs_client_send_cmd(&sfs, "CreatePrivateRoom");
+                }
+            } else if (p1_btn & (1u << KR_BTN_START)) {
+                if (sfs.state == KR_NET_IN_ROOM) {
+                    kr_sfs_client_send_cmd(&sfs, "AddReady");
+                }
+            }
+            render_online_lobby(ren, &input, &sfs);
         } else {
             kr_menu_update(&menu, &input);
             if (menu.screen == KR_SCREEN_MAIN_MENU) {
                 render_main_menu(ren, &menu, &input);
             } else if (menu.screen == KR_SCREEN_CONTROLS) {
                 render_controls(ren, &menu, &input);
-            } else if (menu.screen == KR_SCREEN_ONLINE_LOBBY) {
-                render_info_screen(ren, &input,
-                    "ONLINE MULTIPLAYER (SMARTFOXSERVER 2X)",
-                    "SERVER: KAWAIRUN2.PUZZLEBEST.TECH:9933 (TCP OPEN)",
-                    "NEXT: MILESTONE 3 ADDS NATIVE SFS2X BINARY CLIENT",
-                    "SYNC: FINDPARTNER -> ADDREADY -> SETNEWBACKGROUNDX");
             } else {
                 render_info_screen(ren, &input,
-                    "KAWAIRUN 2 PS3 PORT - MILESTONE 1",
-                    "EXACT SYNC CONSTANTS: GAMEROOMEXTENSION.JAVA",
-                    "EXACT PAD MAPPINGS: CONTROLLERCONFIG.CS",
-                    "REPO: VLADNIDZ/KAWAIRUN2-SERVER");
+                    "KAWAIRUN 2 PS3 PORT - V0.2.0",
+                    "EXACT SYNC: GAMEROOMEXTENSION.JAVA (20HZ)",
+                    "EXACT SFS2X: KAWAIZONE / CVER 2.0.1 / TCP 9933",
+                    "EXACT PADS: CONTROLLERCONFIG.CS (P1 + P2)");
             }
         }
         prev_screen = menu.screen;
@@ -453,6 +579,8 @@ int main(int argc, char **argv) {
         SDL_RenderPresent(ren);
         SDL_Delay(16);
     }
+
+    kr_sfs_client_disconnect(&sfs);
 
     log_msg("[KR2] Clean exit");
     SDL_DestroyRenderer(ren);

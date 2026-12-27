@@ -22,8 +22,21 @@
 #define KR_RANDOMS_COUNT        100
 
 /* --- Online server (SmartFoxServer 2X TCP) --- */
-#define KR_SERVER_HOST "kawairun2.puzzlebest.tech"
-#define KR_SERVER_PORT 9933
+#define KR_SERVER_HOST     "kawairun2.puzzlebest.tech"
+#define KR_SERVER_PORT     9933
+#define KR_SERVER_ZONE     "KawaiZone"
+#define KR_CLIENT_VERSION  "2.0.1"
+#define KR_SFS_API_VERSION "1.7.19"
+
+/* --- Exact 5 Biomes (from definitions-BfcuxT8j.js) --- */
+typedef enum {
+    KR_BIOME_VILLAGE = 0,
+    KR_BIOME_CASTLE,
+    KR_BIOME_CAVES,
+    KR_BIOME_FACTORY,
+    KR_BIOME_RUINS,
+    KR_BIOME_COUNT
+} KrBiome;
 
 /* --- Exact controller deadzones (ControllerConfig.cs) --- */
 #define KR_MOVEMENT_DEADZONE_NORM  (7849.0f / 32767.0f)

@@ -1,47 +1,52 @@
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include "kr_input.h"
 #include "kr_menu.h"
+#include "kr_sfs2x.h"
 #include "kr_sim.h"
 
-static void test_server_sync_math(void) {
+static void test_server_sync_and_biomes(void) {
     KrSim sim;
     kr_sim_init(&sim, 2);
     assert(sim.current_x == 0.0f);
     assert(sim.current_speed == 0.0f);
+    assert(sim.biome == KR_BIOME_VILLAGE);
 
-    /* First tick: speed 0 -> 0.2, x += 0.2 * 2.25 = 0.45 */
     kr_sim_server_tick(&sim);
     assert(fabsf(sim.current_speed - 0.2f) < 1e-5f);
     assert(fabsf(sim.current_x - 0.45f) < 1e-5f);
 
-    /* Reach startupSpeedTarget (8.0) after 40 ticks */
     for (int i = 1; i < 40; i++) {
         kr_sim_server_tick(&sim);
     }
     assert(fabsf(sim.current_speed - 8.0f) < 1e-4f);
     assert(sim.tick_count == 40);
 
-    /* Advance past 1500px to verify BG speed scaling */
-    while (sim.completed_bgs < 2) {
+    while (sim.completed_bgs < 1) {
         kr_sim_server_tick(&sim);
     }
-    assert(sim.current_speed >= 8.29f && sim.current_speed <= 30.0f);
+    assert(sim.biome == KR_BIOME_CASTLE);
 
-    /* Advance many ticks and verify cap at 30.0 */
     for (int i = 0; i < 10000; i++) {
         kr_sim_server_tick(&sim);
     }
     assert(fabsf(sim.current_speed - 30.0f) < 1e-4f);
-    printf("PASS: test_server_sync_math\n");
+
+    /* Test live server SetNewBackgroundX override */
+    kr_sim_apply_server_sync(&sim, -3050.0f, 8.3f);
+    assert(sim.online_synced == 1);
+    assert(fabsf(sim.current_x - 3050.0f) < 1e-3f);
+    assert(sim.completed_bgs == 2);
+    assert(sim.biome == KR_BIOME_CAVES);
+    printf("PASS: test_server_sync_and_biomes\n");
 }
 
 static void test_input_defaults_and_swap(void) {
     KrInputSystem sys;
     kr_input_init(&sys);
 
-    /* Verify exact ControllerConfig.cs defaults */
     assert(kr_input_get_binding(&sys, 0, KR_BTN_CROSS, 0) == KR_TOK_ARROW_UP);
     assert(kr_input_get_binding(&sys, 0, KR_BTN_CROSS, 1) == KR_TOK_CURSOR_CLICK);
     assert(kr_input_get_binding(&sys, 0, KR_BTN_CIRCLE, 0) == KR_TOK_ARROW_DOWN);
@@ -53,17 +58,14 @@ static void test_input_defaults_and_swap(void) {
     assert(kr_input_get_binding(&sys, 1, KR_BTN_LEFT, 0) == KR_TOK_A);
     assert(kr_input_get_binding(&sys, 1, KR_BTN_RIGHT, 0) == KR_TOK_D);
 
-    /* Deadzone test */
     KrRawPad raw = { .connected = 1, .buttons_mask = 0u, .lx = 0.10f, .ly = 0.0f };
     kr_input_update(&sys, 0, &raw);
     assert(sys.state[0].move_x == 0.0f);
 
-    /* P1 jump edge trigger via Cross */
     raw.buttons_mask = (1u << KR_BTN_CROSS);
     kr_input_update(&sys, 0, &raw);
     assert(sys.state[0].pressed_act & (1u << KR_ACT_JUMP));
 
-    /* Swap A/B: Cross becomes Circle (SLIDE) */
     kr_input_swap_ab(&sys, 0, 1);
     raw.buttons_mask = 0u;
     kr_input_update(&sys, 0, &raw);
@@ -81,7 +83,6 @@ static void test_menu_and_remapper(void) {
     kr_input_init(&sys);
     kr_menu_init(&menu);
 
-    /* Navigate down 3 times to Controls */
     for (int i = 0; i < 3; i++) {
         KrRawPad p = { .connected = 1, .buttons_mask = (1u << KR_BTN_DOWN) };
         kr_input_update(&sys, 0, &p);
@@ -91,13 +92,11 @@ static void test_menu_and_remapper(void) {
     }
     assert(menu.main_sel == KR_MAIN_CONTROLS);
 
-    /* Enter Controls */
     KrRawPad p = { .connected = 1, .buttons_mask = (1u << KR_BTN_CROSS) };
     kr_input_update(&sys, 0, &p);
     kr_menu_update(&menu, &sys);
     assert(menu.screen == KR_SCREEN_CONTROLS);
 
-    /* Switch to P2 via R1 */
     p.buttons_mask = (1u << KR_BTN_R1);
     kr_input_update(&sys, 0, &p);
     kr_menu_update(&menu, &sys);
@@ -106,10 +105,64 @@ static void test_menu_and_remapper(void) {
     printf("PASS: test_menu_and_remapper\n");
 }
 
+static void test_sfs2x_codec(void) {
+    uint8_t buf[512];
+    size_t n = kr_sfs_build_handshake(buf, sizeof(buf));
+    assert(n > 10 && buf[0] == 0x80 && buf[3] == SFS_TYPE_SFS_OBJECT);
+
+    KrSfsEvent evt;
+    assert(kr_sfs_decode_frame(buf, n, &evt) == 0);
+    assert(evt.type == KR_SFS_EVT_HANDSHAKE);
+
+    /* Build Login with KawaiZone + CVer=2.0.1 */
+    n = kr_sfs_build_login(buf, sizeof(buf), "", "", KR_SERVER_ZONE, KR_CLIENT_VERSION);
+    assert(n > 20 && buf[0] == 0x80);
+    assert(kr_sfs_decode_frame(buf, n, &evt) == 0);
+    assert(evt.type == KR_SFS_EVT_LOGIN_OK);
+
+    /* Encode synthetic SetNewBackgroundX response and decode it */
+    uint8_t body[256];
+    KrSfsWriter w;
+    kr_sfs_writer_init(&w, body, sizeof(body));
+    kr_sfs_write_i16(&w, 3);
+    kr_sfs_write_key_byte(&w, "c", SFS_CTRL_EXTENSION);
+    kr_sfs_write_key_short(&w, "a", SFS_ACT_EXT_REQ);
+    kr_sfs_write_key_obj_header(&w, "p", 2);
+    kr_sfs_write_key_str(&w, "c", "SetNewBackgroundX");
+    kr_sfs_write_key_obj_header(&w, "p", 2);
+
+    float fx = -1520.5f, fsp = 8.15f;
+    uint32_t ux, usp;
+    memcpy(&ux, &fx, 4);
+    memcpy(&usp, &fsp, 4);
+    kr_sfs_write_str(&w, "x");
+    kr_sfs_write_u8(&w, SFS_TYPE_FLOAT);
+    kr_sfs_write_i32(&w, (int32_t)ux);
+    kr_sfs_write_str(&w, "speed");
+    kr_sfs_write_u8(&w, SFS_TYPE_FLOAT);
+    kr_sfs_write_i32(&w, (int32_t)usp);
+
+    n = kr_sfs_build_frame(buf, sizeof(buf), body, w.len);
+    assert(n > 0);
+    assert(kr_sfs_decode_frame(buf, n, &evt) == 0);
+    assert(evt.type == KR_SFS_EVT_BG_SYNC);
+    assert(fabsf(evt.bg_x - (-1520.5f)) < 1e-3f);
+    assert(fabsf(evt.bg_speed - 8.15f) < 1e-3f);
+
+    /* Build FindPartner extension request */
+    n = kr_sfs_build_ext_req(buf, sizeof(buf), "FindPartner", 0);
+    assert(n > 15 && buf[0] == 0x80);
+    assert(kr_sfs_decode_frame(buf, n, &evt) == 0);
+    assert(evt.type == KR_SFS_EVT_FIND_PARTNER);
+
+    printf("PASS: test_sfs2x_codec\n");
+}
+
 int main(void) {
-    test_server_sync_math();
+    test_server_sync_and_biomes();
     test_input_defaults_and_swap();
     test_menu_and_remapper();
-    printf("ALL KR2 PS3 TESTS PASSED\n");
+    test_sfs2x_codec();
+    printf("ALL KR2 PS3 v0.2.0 TESTS PASSED\n");
     return 0;
 }
