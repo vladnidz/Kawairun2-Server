@@ -579,13 +579,11 @@ static void render_online_lobby(SDL_Renderer *r, const KrInputSystem *input, con
     draw_text(r, 130, 286, 2, l2, 120, 255, 170);
     draw_text(r, 130, 340, 2, l3, 255, 235, 180);
 
-    draw_text(r, 130, 396, 2, "CROSS (X)    : CONNECT & LOGIN (GUEST)", 230, 235, 245);
-    draw_text(r, 130, 428, 2, "R2           : ACCOUNT LOGIN VIA OSK (USER+PASS)", 180, 235, 255);
-    draw_text(r, 130, 460, 2, "SQUARE ([])  : FIND 1V1 MATCH / CANCEL", 230, 235, 245);
-    draw_text(r, 130, 492, 2, "TRIANGLE (^) : FIND 2V2 TAG TEAM / CANCEL", 230, 235, 245);
-    draw_text(r, 130, 524, 2, "L1 / R1      : CREATE / JOIN PRIVATE ROOM (OSK)", 230, 235, 245);
-    draw_text(r, 130, 556, 2, "START / L2   : ADDREADY / SYNC STATS TO CLOUD", 230, 235, 245);
-    draw_text(r, 130, 588, 2, "CIRCLE (O)   : DISCONNECT & BACK", 255, 195, 120);
+    draw_text(r, 130, 384, 2, "X: GUEST LOGIN   R2: LOGIN(OSK)   SELECT: SIGNUP(OSK)", 230, 235, 245);
+    draw_text(r, 130, 418, 2, "[]: FIND 1V1     ^: FIND 2V2      L2: SYNC STATS/SAVE", 230, 235, 245);
+    draw_text(r, 130, 452, 2, "L1: CREATE PRIV  R1: JOIN(OSK)    R3: GIVE 10 COINS", 230, 235, 245);
+    draw_text(r, 130, 486, 2, "START: ADDREADY (START ONLINE RACE)", 120, 255, 170);
+    draw_text(r, 130, 520, 2, "CIRCLE (O): DISCONNECT & BACK", 255, 195, 120);
 }
 
 static void render_skin_store(SDL_Renderer *r, const KrInputSystem *input, const KrSaveData *save, int sel) {
@@ -851,6 +849,16 @@ int main(int argc, char **argv) {
             } else if (ores == 1 && osk.purpose == KR_OSK_PURPOSE_PASSWORD) {
                 kr_sfs_client_connect_auth(&sfs, KR_SERVER_HOST, KR_SERVER_PORT, auth_user, osk.text);
                 kr_audio_play(&audio, KR_SFX_MENU_OK);
+            } else if (ores == 1 && osk.purpose == KR_OSK_PURPOSE_SIGNUP_USER && osk.text[0]) {
+                snprintf(auth_user, sizeof(auth_user), "%.31s", osk.text);
+                kr_osk_open(&osk, KR_OSK_PURPOSE_SIGNUP_PASS, "NEW ACCOUNT PASSWORD", "");
+                kr_audio_play(&audio, KR_SFX_MENU_OK);
+            } else if (ores == 1 && osk.purpose == KR_OSK_PURPOSE_SIGNUP_PASS && osk.text[0]) {
+                kr_sfs_client_create_account(&sfs, auth_user, osk.text);
+                kr_audio_play(&audio, KR_SFX_MENU_OK);
+            } else if (ores == 1 && osk.purpose == KR_OSK_PURPOSE_GIFT_USER && osk.text[0]) {
+                kr_sfs_client_give_coins(&sfs, osk.text, 10);
+                kr_audio_play(&audio, KR_SFX_COIN);
             } else if (ores != 0) {
                 kr_audio_play(&audio, KR_SFX_MENU_MOVE);
             }
@@ -925,6 +933,16 @@ int main(int argc, char **argv) {
             } else if (p1_btn & (1u << KR_BTN_R2)) {
                 kr_osk_open(&osk, KR_OSK_PURPOSE_USERNAME, "ACCOUNT USERNAME", save.username);
                 kr_audio_play(&audio, KR_SFX_MENU_OK);
+            } else if (p1_btn & (1u << KR_BTN_SELECT)) {
+                if (sfs.state == KR_NET_LOBBY) {
+                    kr_osk_open(&osk, KR_OSK_PURPOSE_SIGNUP_USER, "SIGNUP USERNAME", "");
+                    kr_audio_play(&audio, KR_SFX_MENU_OK);
+                }
+            } else if (p1_btn & (1u << KR_BTN_R3)) {
+                if (sfs.state == KR_NET_LOBBY) {
+                    kr_osk_open(&osk, KR_OSK_PURPOSE_GIFT_USER, "GIVE 10 COINS TO USER", "");
+                    kr_audio_play(&audio, KR_SFX_MENU_OK);
+                }
             } else if (p1_btn & (1u << KR_BTN_SQUARE)) {
                 if (sfs.state == KR_NET_LOBBY) {
                     kr_sfs_client_send_cmd(&sfs, "FindPartner");
@@ -979,6 +997,17 @@ int main(int argc, char **argv) {
                     kr_audio_play(&audio, KR_SFX_POWERUP);
                 } else {
                     kr_audio_play(&audio, KR_SFX_HIT);
+                }
+            } else if (p1_btn & (1u << KR_BTN_SQUARE)) {
+                if (sfs.state == KR_NET_LOBBY) {
+                    kr_sfs_client_send_cmd(&sfs, "SkinStoreMine");
+                    kr_sfs_client_send_cmd(&sfs, "SkinEarningsClaim");
+                    kr_audio_play(&audio, KR_SFX_MENU_OK);
+                }
+            } else if (p1_btn & (1u << KR_BTN_TRIANGLE)) {
+                if (sfs.state == KR_NET_LOBBY) {
+                    kr_sfs_client_skin_cmd(&sfs, "SkinStoreBuy", skin_sel);
+                    kr_audio_play(&audio, KR_SFX_MENU_OK);
                 }
             } else if (p1_btn & (1u << KR_BTN_L1)) {
                 save.part_hat = (save.part_hat + 4) % 5;

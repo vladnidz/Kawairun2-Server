@@ -810,6 +810,20 @@ int kr_sfs_client_create_account(KrSfsClient *c, const char *user, const char *p
 #endif
 }
 
+int kr_sfs_client_give_coins(KrSfsClient *c, const char *target_user, int amount) {
+    if (!c) return -1;
+#ifdef KR_ENABLE_NET
+    if (c->sock < 0) return -1;
+    uint8_t pkt[256];
+    size_t n = kr_sfs_build_give_coins(pkt, sizeof(pkt), target_user, amount);
+    if (n == 0) return -1;
+    return send_all(c->sock, pkt, n);
+#else
+    (void)target_user; (void)amount;
+    return -1;
+#endif
+}
+
 int kr_sfs_client_skin_cmd(KrSfsClient *c, const char *cmd, int skin_id) {
     if (!c) return -1;
 #ifdef KR_ENABLE_NET

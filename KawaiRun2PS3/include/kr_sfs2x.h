@@ -166,6 +166,7 @@ int  kr_sfs_client_connect_auth(KrSfsClient *c, const char *host, int port,
 void kr_sfs_client_disconnect(KrSfsClient *c);
 int  kr_sfs_client_send_cmd(KrSfsClient *c, const char *cmd);
 int  kr_sfs_client_create_account(KrSfsClient *c, const char *user, const char *pass);
+int  kr_sfs_client_give_coins(KrSfsClient *c, const char *target_user, int amount);
 int  kr_sfs_client_skin_cmd(KrSfsClient *c, const char *cmd, int skin_id);
 int  kr_sfs_client_send_save_sync(KrSfsClient *c);
 int  kr_sfs_client_send_pos(KrSfsClient *c, float x, float y, int state);
