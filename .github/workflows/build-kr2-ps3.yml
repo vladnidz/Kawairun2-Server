@@ -73,6 +73,9 @@ jobs:
 
       - name: Extract real SWF artwork, AI icons & real MP3 SFX
         run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            apt-get update -qq && apt-get install -y -qq ffmpeg >/dev/null 2>&1 || true
+          fi
           mkdir -p KawaiRun2PS3/pkgfiles/gfx KawaiRun2PS3/pkgfiles/sfx /tmp/kr2_sfx
           python3 - <<'PY'
           import urllib.request, zlib, struct, subprocess, shutil
@@ -200,7 +203,7 @@ jobs:
       - name: Upload PS3 artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: kawairun2-ps3-v210
+          name: kawairun2-ps3-v211
           path: |
             KawaiRun2PS3/*.elf
             KawaiRun2PS3/*.self
