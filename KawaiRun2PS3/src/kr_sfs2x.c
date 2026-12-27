@@ -232,6 +232,40 @@ size_t kr_sfs_build_msg_var(uint8_t *out, size_t out_cap, const char *message) {
     return kr_sfs_build_frame(out, out_cap, body, w.len);
 }
 
+/* Broadcast live player position/state (x, y, s) to opponents */
+size_t kr_sfs_build_pos_var(uint8_t *out, size_t out_cap, float x, float y, int state) {
+    uint8_t body[256];
+    KrSfsWriter w;
+    kr_sfs_writer_init(&w, body, sizeof(body));
+    kr_sfs_write_i16(&w, 3);
+    kr_sfs_write_key_byte(&w, "c", SFS_CTRL_SYSTEM);
+    kr_sfs_write_key_short(&w, "a", SFS_ACT_SET_USER_VARS);
+    kr_sfs_write_key_obj_header(&w, "p", 1);
+    kr_sfs_write_str(&w, "vl");
+    kr_sfs_write_u8(&w, SFS_TYPE_SFS_ARRAY);
+    kr_sfs_write_i16(&w, 1);
+    kr_sfs_write_u8(&w, SFS_TYPE_SFS_ARRAY);
+    kr_sfs_write_i16(&w, 3);
+    kr_sfs_write_u8(&w, SFS_TYPE_UTF_STRING);
+    kr_sfs_write_str(&w, "kr_pos");
+    kr_sfs_write_u8(&w, SFS_TYPE_BYTE);
+    kr_sfs_write_u8(&w, SFS_TYPE_SFS_OBJECT);
+    kr_sfs_write_u8(&w, SFS_TYPE_SFS_OBJECT);
+    kr_sfs_write_i16(&w, 3);
+    uint32_t ux, uy;
+    memcpy(&ux, &x, 4);
+    memcpy(&uy, &y, 4);
+    kr_sfs_write_str(&w, "x");
+    kr_sfs_write_u8(&w, SFS_TYPE_FLOAT);
+    kr_sfs_write_i32(&w, (int32_t)ux);
+    kr_sfs_write_str(&w, "y");
+    kr_sfs_write_u8(&w, SFS_TYPE_FLOAT);
+    kr_sfs_write_i32(&w, (int32_t)uy);
+    kr_sfs_write_key_int(&w, "s", state);
+    if (w.overflow) return 0;
+    return kr_sfs_build_frame(out, out_cap, body, w.len);
+}
+
 /* --- Recursive skipper & targeted extractor for SFSObject --- */
 typedef struct {
     const uint8_t *data;
@@ -372,6 +406,12 @@ static void parse_ext_payload(KrSfsReader *r, KrSfsEvent *evt) {
             r_str(r, evt->str, sizeof(evt->str));
         } else if (strcmp(k, "result") == 0 && t == SFS_TYPE_UTF_STRING) {
             r_str(r, evt->str, sizeof(evt->str));
+        } else if (strcmp(k, "users") == 0 && t == SFS_TYPE_INT) {
+            evt->stat_users = r_i32(r);
+        } else if (strcmp(k, "versus") == 0 && t == SFS_TYPE_INT) {
+            evt->stat_versus = r_i32(r);
+        } else if (strcmp(k, "tagteam") == 0 && t == SFS_TYPE_INT) {
+            evt->stat_tagteam = r_i32(r);
         } else if (strcmp(k, "data") == 0 && t == SFS_TYPE_STR_ARRAY) {
             uint16_t cnt = r_u16(r);
             evt->user_order_count = (cnt < 4) ? cnt : 4;
@@ -442,6 +482,8 @@ static void parse_sys_payload(KrSfsReader *r, int ctrl, int act, KrSfsEvent *evt
         else if (strcmp(evt->cmd, "AddReady") == 0)     evt->type = KR_SFS_EVT_ADD_READY;
         else if (strcmp(evt->cmd, "Results") == 0)      evt->type = KR_SFS_EVT_RESULTS;
         else if (strcmp(evt->cmd, "UserOrder") == 0)    evt->type = KR_SFS_EVT_USER_ORDER;
+        else if (strcmp(evt->cmd, "Stats") == 0)        evt->type = KR_SFS_EVT_STATS;
+        else if (strcmp(evt->cmd, "SaveRecieve") == 0)  evt->type = KR_SFS_EVT_SAVE_RECIEVE;
     }
 }
 
@@ -657,6 +699,20 @@ int kr_sfs_client_send_save_sync(KrSfsClient *c) {
     return rc;
 }
 
+int kr_sfs_client_send_pos(KrSfsClient *c, float x, float y, int state) {
+    if (!c) return -1;
+#ifdef KR_ENABLE_NET
+    if (c->sock < 0) return -1;
+    uint8_t pkt[256];
+    size_t n = kr_sfs_build_pos_var(pkt, sizeof(pkt), x, y, state);
+    if (n == 0) return -1;
+    return send_all(c->sock, pkt, n);
+#else
+    (void)x; (void)y; (void)state;
+    return -1;
+#endif
+}
+
 int kr_sfs_client_send_keepalive(KrSfsClient *c) {
     return kr_sfs_client_send_cmd(c, "DONTKICKMEOUT");
 }
@@ -743,6 +799,16 @@ int kr_sfs_client_poll(KrSfsClient *c, KrSfsEvent *out_evt) {
         case KR_SFS_EVT_BG_SYNC:
             c->last_bg_x = out_evt->bg_x;
             c->last_bg_speed = out_evt->bg_speed;
+            break;
+        case KR_SFS_EVT_STATS:
+            c->stat_users = out_evt->stat_users;
+            c->stat_versus = out_evt->stat_versus;
+            c->stat_tagteam = out_evt->stat_tagteam;
+            snprintf(c->status, sizeof(c->status), "LIVE: %d ONLINE (%d 1V1 / %d 2V2)",
+                     c->stat_users, c->stat_versus, c->stat_tagteam);
+            break;
+        case KR_SFS_EVT_SAVE_RECIEVE:
+            snprintf(c->status, sizeof(c->status), "CLOUD SAVE RECEIVED");
             break;
         default:
             break;

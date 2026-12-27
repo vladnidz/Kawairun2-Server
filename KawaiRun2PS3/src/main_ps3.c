@@ -447,6 +447,17 @@ static void render_game(SDL_Renderer *r, const KrSim *sim, const KrInputSystem *
         draw_runner(r, ru, i, save);
     }
 
+    /* Powerup hazard overlays (PHFog / PHBlind / PHTime) */
+    if (sim->fog_timer > 0.0f) {
+        draw_rect(r, 0, 180, KR_SCREEN_W, 380, 220, 230, 240, 110);
+    }
+    if (sim->blind_timer > 0.0f) {
+        draw_rect(r, 0, 0, KR_SCREEN_W, KR_SCREEN_H, 255, 255, 255, 190);
+    }
+    if (sim->time_slow_timer > 0.0f) {
+        draw_text(r, 540, 72, 2, "TIME SLOW!", 120, 225, 255);
+    }
+
     /* Countdown overlay (3-2-1) */
     if (sim->countdown_timer > 0.0f && !sim->online_synced) {
         char cd[8];
@@ -651,6 +662,7 @@ int main(int argc, char **argv) {
     KrScreen prev_screen = menu.screen;
     u32 last_ticks = SDL_GetTicks();
     u32 last_keepalive = last_ticks;
+    u32 last_pos_send = last_ticks;
     int cur_x = KR_SCREEN_W / 2, cur_y = KR_SCREEN_H / 2;
     int skin_sel = 0;
     int match_recorded = 0;
@@ -778,6 +790,11 @@ int main(int argc, char **argv) {
                 uint32_t ev = kr_sim_update(&sim, dt_ms,
                                             input.state[0].pressed_act, input.state[0].held_act,
                                             input.state[1].pressed_act, input.state[1].held_act);
+                if (sim.online_synced && (now - last_pos_send) >= 100) {
+                    int pst = !sim.runners[0].alive ? 3 : (sim.runners[0].sliding ? 2 : (!sim.runners[0].on_ground ? 1 : 0));
+                    kr_sfs_client_send_pos(&sfs, sim.runners[0].x, sim.runners[0].y, pst);
+                    last_pos_send = now;
+                }
                 if (ev & KR_EVT_JUMP)      kr_audio_play(&audio, KR_SFX_JUMP);
                 if (ev & KR_EVT_SLIDE)     kr_audio_play(&audio, KR_SFX_SLIDE);
                 if (ev & KR_EVT_COIN)      kr_audio_play(&audio, KR_SFX_COIN);

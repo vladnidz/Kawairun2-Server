@@ -59,6 +59,7 @@ typedef struct {
     float magnet_timer;
     float dash_timer;
     float dash_cooldown;
+    float float_timer;      /* Exact floatTime=1200ms hover-glide */
 } KrRunner;
 
 typedef struct {
@@ -110,6 +111,9 @@ typedef struct {
     int remote_count;
 
     /* World entities */
+    float fog_timer;        /* PHFog hazard effect */
+    float time_slow_timer;  /* PHTime slow-mo effect */
+    float blind_timer;      /* PHBlind brief flash effect */
     float obstacle_x[KR_MAX_OBSTACLES];
     int obstacle_kind[KR_MAX_OBSTACLES];
     float coin_x[KR_MAX_COINS];

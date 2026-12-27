@@ -5,7 +5,9 @@
 #define KR_GROUND_Y    560.0f
 #define KR_JUMP_VEL   -690.0f
 #define KR_GRAVITY    1880.0f
-#define KR_SLIDE_TIME    0.45f
+/* Exact extracted from FlxKeyboard-r2 JS engine (slideTime=1200, floatTime=1200) */
+#define KR_SLIDE_TIME   (KR_ORIG_SLIDE_TIME_MS / 1000.0f)
+#define KR_FLOAT_TIME   (KR_ORIG_FLOAT_TIME_MS / 1000.0f)
 #define KR_PLAYER_H     72.0f
 #define KR_SLIDE_H      36.0f
 #define KR_PLAYER_W     36.0f
@@ -91,6 +93,7 @@ void kr_sim_reset_match(KrSim *sim) {
         r->magnet_timer = 0.0f;
         r->dash_timer = 0.0f;
         r->dash_cooldown = 0.0f;
+        r->float_timer = KR_FLOAT_TIME;
     }
 
     float ox = 920.0f;
@@ -237,7 +240,12 @@ uint32_t kr_sim_update(KrSim *sim, float dt_ms,
     uint32_t pressed[2] = { p1_pressed_act, p2_pressed_act };
     uint32_t held[2]    = { p1_held_act, p2_held_act };
 
-    float scroll_px = sim->current_speed * 42.0f * dt;
+    if (sim->fog_timer > 0.0f) sim->fog_timer -= dt;
+    if (sim->time_slow_timer > 0.0f) sim->time_slow_timer -= dt;
+    if (sim->blind_timer > 0.0f) sim->blind_timer -= dt;
+
+    float time_scale = (sim->time_slow_timer > 0.0f) ? 0.62f : 1.0f;
+    float scroll_px = sim->current_speed * 42.0f * dt * time_scale;
 
     /* Obstacles */
     float max_ox = 0.0f;
@@ -389,12 +397,19 @@ uint32_t kr_sim_update(KrSim *sim, float dt_ms,
         if (r->x < 80.0f)  r->x = 80.0f;
         if (r->x > 520.0f) r->x = 520.0f;
 
-        /* Vertical physics + one-way platform landing */
+        /* Vertical physics + hover-float (floatTime=1200ms) + one-way platform landing */
         float prev_y = r->y;
         int landed_plat = 0;
         if (!r->on_ground) {
-            r->vy += KR_GRAVITY * dt;
+            float g = KR_GRAVITY;
+            if (r->vy > 0.0f && (held[i] & (1u << KR_ACT_JUMP)) && r->float_timer > 0.0f) {
+                g = KR_GRAVITY * 0.25f;
+                r->float_timer -= dt;
+            }
+            r->vy += g * dt;
             r->y += r->vy * dt;
+        } else {
+            r->float_timer = KR_FLOAT_TIME;
         }
         if (r->vy >= 0.0f) {
             for (int p = 0; p < KR_MAX_PLATFORMS; p++) {

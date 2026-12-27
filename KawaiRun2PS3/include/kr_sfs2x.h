@@ -36,6 +36,7 @@
 #define SFS_ACT_JOIN_ROOM     4
 #define SFS_ACT_SET_USER_VARS 12
 #define SFS_ACT_EXT_REQ       13
+#define SFS_ACT_USER_VARS_UPD 1005
 
 typedef enum {
     KR_NET_DISCONNECTED = 0,
@@ -60,7 +61,10 @@ typedef enum {
     KR_SFS_EVT_ADD_READY,
     KR_SFS_EVT_BG_SYNC,
     KR_SFS_EVT_RESULTS,
-    KR_SFS_EVT_USER_ORDER
+    KR_SFS_EVT_USER_ORDER,
+    KR_SFS_EVT_STATS,
+    KR_SFS_EVT_SAVE_RECIEVE,
+    KR_SFS_EVT_REMOTE_POS
 } KrSfsEventType;
 
 typedef struct {
@@ -70,6 +74,12 @@ typedef struct {
     int id;               /* user id / error code */
     float bg_x;           /* SetNewBackgroundX: x (negative) */
     float bg_speed;       /* SetNewBackgroundX / Results: speed */
+    int stat_users;       /* AskStats -> Stats.users */
+    int stat_versus;      /* AskStats -> Stats.versus */
+    int stat_tagteam;     /* AskStats -> Stats.tagteam */
+    float remote_x;       /* Live opponent pos.x */
+    float remote_y;       /* Live opponent pos.y */
+    int remote_state;     /* 0=run, 1=jump, 2=slide, 3=dead */
     char user_order[4][32];
     int user_order_count;
     float randoms[KR_RANDOMS_COUNT];
@@ -108,6 +118,7 @@ size_t kr_sfs_build_ext_req(uint8_t *out, size_t out_cap, const char *cmd, int r
 /* Exact GameRoomExtension.java UserVariables: deathStatus="respawnScreenFail" / messageString={message:...} */
 size_t kr_sfs_build_death_status(uint8_t *out, size_t out_cap, const char *status);
 size_t kr_sfs_build_msg_var(uint8_t *out, size_t out_cap, const char *message);
+size_t kr_sfs_build_pos_var(uint8_t *out, size_t out_cap, float x, float y, int state);
 
 /* Decode one complete SFS2X frame (starting at 0x80 header) into event */
 int kr_sfs_decode_frame(const uint8_t *frame, size_t frame_len, KrSfsEvent *evt);
@@ -129,6 +140,12 @@ typedef struct {
     size_t rx_len;
 
     int match_ready;
+    int stat_users;
+    int stat_versus;
+    int stat_tagteam;
+    float remote_x;
+    float remote_y;
+    int remote_state;
     float last_bg_x;
     float last_bg_speed;
     float last_randoms[KR_RANDOMS_COUNT];
@@ -142,6 +159,7 @@ int  kr_sfs_client_connect_auth(KrSfsClient *c, const char *host, int port,
 void kr_sfs_client_disconnect(KrSfsClient *c);
 int  kr_sfs_client_send_cmd(KrSfsClient *c, const char *cmd);
 int  kr_sfs_client_send_save_sync(KrSfsClient *c);
+int  kr_sfs_client_send_pos(KrSfsClient *c, float x, float y, int state);
 int  kr_sfs_client_send_death(KrSfsClient *c);
 int  kr_sfs_client_send_keepalive(KrSfsClient *c);
 int  kr_sfs_client_join_room(KrSfsClient *c, const char *room_name);

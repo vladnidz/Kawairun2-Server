@@ -21,6 +21,14 @@
 #define KR_MAX_SPEED            30.0f
 #define KR_RANDOMS_COUNT        100
 
+/* --- Exact client physics constants (FlxKeyboard-r2 JS engine) --- */
+#define KR_ORIG_STAGE_W         750.0f
+#define KR_ORIG_STAGE_H         400.0f
+#define KR_ORIG_GRAVITY         1.15f
+#define KR_ORIG_SLIDE_TIME_MS   1200.0f
+#define KR_ORIG_FLOAT_TIME_MS   1200.0f
+#define KR_ORIG_ROLL_WINDOW_MS  500.0f
+
 /* --- Online server (SmartFoxServer 2X TCP) --- */
 #define KR_SERVER_HOST     "kawairun2.puzzlebest.tech"
 #define KR_SERVER_PORT     9933

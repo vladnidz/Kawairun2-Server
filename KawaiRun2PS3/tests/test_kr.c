@@ -178,6 +178,26 @@ static void test_audio_and_uservars(void) {
     assert(n1 > 20 && buf[0] == 0x80);
     size_t n2 = kr_sfs_build_msg_var(buf, sizeof(buf), "killPlayer");
     assert(n2 > 20 && buf[0] == 0x80);
+    size_t n3 = kr_sfs_build_pos_var(buf, sizeof(buf), 260.0f, 512.5f, 1);
+    assert(n3 > 25 && buf[0] == 0x80);
+
+    /* Synthetic AskStats -> Stats response decode test */
+    uint8_t body[256];
+    KrSfsWriter w;
+    kr_sfs_writer_init(&w, body, sizeof(body));
+    kr_sfs_write_i16(&w, 3);
+    kr_sfs_write_key_byte(&w, "c", SFS_CTRL_EXTENSION);
+    kr_sfs_write_key_short(&w, "a", SFS_ACT_EXT_REQ);
+    kr_sfs_write_key_obj_header(&w, "p", 2);
+    kr_sfs_write_key_str(&w, "c", "Stats");
+    kr_sfs_write_key_obj_header(&w, "p", 3);
+    kr_sfs_write_key_int(&w, "users", 42);
+    kr_sfs_write_key_int(&w, "versus", 12);
+    kr_sfs_write_key_int(&w, "tagteam", 8);
+    size_t ns = kr_sfs_build_frame(buf, sizeof(buf), body, w.len);
+    KrSfsEvent se;
+    assert(kr_sfs_decode_frame(buf, ns, &se) == 0);
+    assert(se.type == KR_SFS_EVT_STATS && se.stat_users == 42 && se.stat_versus == 12 && se.stat_tagteam == 8);
 
     KrSim sim;
     kr_sim_init(&sim, 1);
