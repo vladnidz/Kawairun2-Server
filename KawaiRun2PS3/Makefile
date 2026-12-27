@@ -61,13 +61,13 @@ pkg: $(BUILD)
 	@cp $(CURDIR)/$(TARGET).elf $(CURDIR)/$(TARGET).stripped.elf
 	$(PSL1GHT)/ppu/bin/ppu-strip $(CURDIR)/$(TARGET).stripped.elf
 	$(PSL1GHT)/bin/make_self_npdrm $(CURDIR)/$(TARGET).stripped.elf pkg_stage/USRDIR/EBOOT.BIN $(CONTENTID)
-	$(PSL1GHT)/bin/pkg --contentid $(CONTENTID) pkg_stage/ $(CURDIR)/Kawairun2_PS3_v1.3.1.pkg
+	$(PSL1GHT)/bin/pkg --contentid $(CONTENTID) pkg_stage/ $(CURDIR)/Kawairun2_PS3_v1.4.0.pkg
 	@if command -v package_finalize >/dev/null 2>&1; then \
-		cp $(CURDIR)/Kawairun2_PS3_v1.3.1.pkg $(CURDIR)/Kawairun2_PS3_v1.3.1.gnpdrm.pkg; \
-		package_finalize $(CURDIR)/Kawairun2_PS3_v1.3.1.gnpdrm.pkg; \
+		cp $(CURDIR)/Kawairun2_PS3_v1.4.0.pkg $(CURDIR)/Kawairun2_PS3_v1.4.0.gnpdrm.pkg; \
+		package_finalize $(CURDIR)/Kawairun2_PS3_v1.4.0.gnpdrm.pkg; \
 	elif [ -x $(PSL1GHT)/bin/package_finalize ]; then \
-		cp $(CURDIR)/Kawairun2_PS3_v1.3.1.pkg $(CURDIR)/Kawairun2_PS3_v1.3.1.gnpdrm.pkg; \
-		$(PSL1GHT)/bin/package_finalize $(CURDIR)/Kawairun2_PS3_v1.3.1.gnpdrm.pkg; \
+		cp $(CURDIR)/Kawairun2_PS3_v1.4.0.pkg $(CURDIR)/Kawairun2_PS3_v1.4.0.gnpdrm.pkg; \
+		$(PSL1GHT)/bin/package_finalize $(CURDIR)/Kawairun2_PS3_v1.4.0.gnpdrm.pkg; \
 	else \
 		echo "package_finalize not found — skipping .gnpdrm.pkg"; \
 	fi

@@ -207,26 +207,88 @@ static void render_header(SDL_Renderer *r, const KrInputSystem *input) {
 }
 
 static void render_main_menu(SDL_Renderer *r, const KrMenu *menu, const KrInputSystem *input) {
-    draw_rect(r, 0, 0, KR_SCREEN_W, KR_SCREEN_H, 16, 18, 32, 255);
-    render_header(r, input);
+    static uint32_t anim = 0;
+    anim++;
 
-    draw_text(r, 36, 108, 2, "MILESTONE 1: EXACT 2P GAMEPAD + SYNC ENGINE", 140, 190, 255);
+    /* Vibrant Kawairun 2 sky gradient */
+    for (int band = 0; band < 18; band++) {
+        int y = band * 26;
+        uint8_t cr = (uint8_t)(66 + band * 6);
+        uint8_t cg = (uint8_t)(168 + band * 4);
+        uint8_t cb = (uint8_t)(244 - band * 2);
+        draw_rect(r, 0, y, KR_SCREEN_W, 28, cr, cg, cb, 255);
+    }
+    /* Sun glow */
+    draw_rect(r, 1020, 90, 92, 92, 255, 242, 160, 255);
+    draw_rect(r, 1034, 104, 64, 64, 255, 250, 200, 255);
 
+    /* Drifting clouds */
+    int c1 = (int)((1280 + 300 - ((anim * 1) % 1600)));
+    int c2 = (int)((1280 + 700 - ((anim * 2) % 1800)));
+    int c3 = (int)((1280 + 100 - ((anim * 1) % 1500)));
+    draw_rect(r, c1, 110, 140, 34, 255, 255, 255, 255);
+    draw_rect(r, c1 + 24, 92, 88, 24, 255, 255, 255, 255);
+    draw_rect(r, c2, 175, 110, 28, 245, 250, 255, 255);
+    draw_rect(r, c2 + 20, 160, 68, 20, 245, 250, 255, 255);
+    draw_rect(r, c3, 230, 160, 30, 240, 248, 255, 255);
+
+    /* Rolling village hills */
+    for (int i = 0; i < 10; i++) {
+        int hx = ((i * 210) - (int)(anim % 210)) - 100;
+        draw_rect(r, hx, 440, 230, 200, 74, 168, 86, 255);
+        draw_rect(r, hx + 20, 418, 190, 30, 92, 190, 102, 255);
+    }
+    /* Ground strip & dirt road */
+    draw_rect(r, 0, 560, KR_SCREEN_W, 24, 104, 206, 78, 255);
+    draw_rect(r, 0, 584, KR_SCREEN_W, 136, 138, 92, 54, 255);
+    draw_rect(r, 0, 584, KR_SCREEN_W, 8, 96, 62, 34, 255);
+
+    /* Animated runner mascot silhouette on the path */
+    int bob = (int)((anim / 5) % 2) * 5;
+    int rx = 110;
+    int ry = 516 - bob;
+    draw_rect(r, rx + 8, ry - 18, 20, 20, 255, 214, 170, 255); /* head */
+    draw_rect(r, rx + 4, ry - 22, 28, 8, 224, 62, 54, 255);    /* headband */
+    draw_rect(r, rx - 10, ry - 18, 16, 6, 224, 62, 54, 255);   /* headband tail */
+    draw_rect(r, rx + 6, ry + 2, 24, 26, 255, 136, 40, 255);   /* tunic */
+    int leg = (int)((anim / 6) % 2);
+    draw_rect(r, rx + (leg ? 2 : 18), ry + 28, 10, 18, 42, 50, 72, 255);
+    draw_rect(r, rx + (leg ? 18 : 2), ry + 28, 10, 16, 42, 50, 72, 255);
+
+    /* Top status strip */
+    char pstat[64];
+    snprintf(pstat, sizeof(pstat), "P1:%s  P2:%s   V1.4.0",
+             input->state[0].connected ? "ON" : "OFF",
+             input->state[1].connected ? "ON" : "OFF");
+    draw_rect(r, 890, 18, 360, 38, 22, 34, 56, 255);
+    draw_text(r, 912, 29, 2, pstat, 220, 248, 225);
+
+    /* Outlined arcade title: KAWAIRUN 2 */
+    draw_text(r, 94, 48, 8, "KAWAIRUN 2", 34, 28, 42);
+    draw_text(r, 88, 42, 8, "KAWAIRUN 2", 255, 224, 72);
+    draw_text(r, 92, 114, 2, "PLAYSTATION 3 EDITION  -  48KHZ AUDIO FIX", 28, 42, 68);
+
+    /* Clean floating arcade menu cards */
     for (int i = 0; i < KR_MAIN_ITEM_COUNT; i++) {
-        int y = 180 + i * 74;
+        int y = 164 + i * 56;
         int sel = (i == menu->main_sel);
+        int x = sel ? 330 : 350;
+        int w = sel ? 620 : 580;
+        /* Drop shadow */
+        draw_rect(r, x + 5, y + 5, w, 46, 24, 34, 48, 255);
+        /* Card outline + fill */
+        draw_rect(r, x - 3, y - 3, w + 6, 52, sel ? 255 : 42, sel ? 210 : 56, sel ? 64 : 84, 255);
+        draw_rect(r, x, y, w, 46, sel ? 255 : 242, sel ? 140 : 246, sel ? 36 : 252, 255);
+        draw_text(r, x + 34, y + 12, 3, kr_main_menu_label(i),
+                  sel ? 255 : 32, sel ? 255 : 42, sel ? 255 : 68);
         if (sel) {
-            draw_rect(r, 120, y - 10, 1040, 56, 56, 68, 120, 255);
-            draw_rect(r, 120, y - 10, 8, 56, 255, 165, 64, 255);
-        } else {
-            draw_rect(r, 120, y - 10, 1040, 56, 26, 30, 52, 255);
+            draw_text(r, x + w - 42, y + 12, 3, "<", 255, 250, 190);
         }
-        draw_text(r, 156, y + 6, 3, kr_main_menu_label(i),
-                  sel ? 255 : 210, sel ? 245 : 215, sel ? 180 : 230);
     }
 
-    draw_rect(r, 0, 654, KR_SCREEN_W, 66, 20, 22, 38, 255);
-    draw_text(r, 36, 676, 2, "UP/DOWN: NAVIGATE   CROSS(X): SELECT   PS BUTTON: EXIT", 170, 180, 205);
+    /* Footer controls bar */
+    draw_rect(r, 0, 660, KR_SCREEN_W, 60, 26, 28, 40, 255);
+    draw_text(r, 36, 681, 2, "UP/DOWN: MOVE   CROSS(X): SELECT   PS BUTTON: QUIT", 230, 236, 248);
 }
 
 static void render_controls(SDL_Renderer *r, const KrMenu *menu, const KrInputSystem *input) {
@@ -709,14 +771,25 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
     SDL_Window *win = SDL_CreateWindow("Kawairun 2 PS3",
                                        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                       KR_SCREEN_W, KR_SCREEN_H, 0);
+                                       KR_SCREEN_W, KR_SCREEN_H, SDL_WINDOW_FULLSCREEN);
     SDL_Renderer *ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC) : NULL;
     if (!win || !ren) {
         log_msg("[KR2] Window/Renderer creation failed");
         SDL_Quit();
         return 1;
+    }
+    SDL_RenderSetLogicalSize(ren, KR_SCREEN_W, KR_SCREEN_H);
+    {
+        int ww = 0, wh = 0, ow = 0, oh = 0;
+        SDL_GetWindowSize(win, &ww, &wh);
+        SDL_GetRendererOutputSize(ren, &ow, &oh);
+        char dmsg[96];
+        snprintf(dmsg, sizeof(dmsg), "[KR2] Display win=%dx%d out=%dx%d logical=%dx%d",
+                 ww, wh, ow, oh, KR_SCREEN_W, KR_SCREEN_H);
+        log_msg(dmsg);
     }
     SDL_Texture *fb_tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888,
                                             SDL_TEXTUREACCESS_STREAMING,
@@ -1102,10 +1175,10 @@ int main(int argc, char **argv) {
                 render_controls(ren, &menu, &input);
             } else {
                 render_info_screen(ren, &input,
-                    "KAWAIRUN 2 PS3 PORT - V1.0.0",
+                    "KAWAIRUN 2 PS3 PORT - V1.4.0",
+                    "FULLSCREEN 720P + 48KHZ THREAD-SAFE AUDIO ENGINE",
                     "ATOMIC PS3 HDD SAVE (.BAK + CHECKSUM) + SKIN STORE",
-                    "REGISTERED LOGIN (OSK) + CLOUD SYNC + 2V2 AVATARS",
-                    "AUDIO SFX + 5 BIOMES + POWERUPS + AI ENEMIES");
+                    "ONLINE SFS2X + 5 BIOMES + LOCAL 2P GAMEPADS");
             }
             draw_rect(ren, cur_x, cur_y, 8, 8, 255, 220, 90, 255);
         }

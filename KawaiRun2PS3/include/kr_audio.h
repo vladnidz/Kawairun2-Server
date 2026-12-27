@@ -25,9 +25,11 @@ typedef enum {
 
 typedef struct {
     int loaded;
-    int16_t *pcm;       /* Mono S16 resampled to KR_AUDIO_SAMPLE_RATE */
+    int16_t *pcm;       /* Mono S16 stored at native WAV sample_rate */
     int num_samples;
-    int cursor;
+    int sample_rate;
+    double cursor_f;    /* Fractional playhead for exact resampling */
+    int cursor;         /* Integer playhead (kept in sync for inspection) */
     float volume;
 } KrBgmTrack;
 
@@ -46,6 +48,7 @@ typedef struct {
 typedef struct {
     int initialized;
     int muted;
+    int sample_rate;
     float master_volume;
     uint32_t rng_state;
     KrVoice voices[KR_MAX_VOICES];

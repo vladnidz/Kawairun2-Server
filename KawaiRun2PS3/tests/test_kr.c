@@ -229,7 +229,13 @@ static void test_audio_and_uservars(void) {
     fwrite(wsmp, 2, 4, wf);
     fclose(wf);
     assert(kr_audio_load_bgm_wav(&audio, wpath) == 0);
-    assert(audio.bgm.loaded == 1 && audio.bgm.num_samples == 4);
+    assert(audio.bgm.loaded == 1 && audio.bgm.num_samples == 4 && audio.bgm.sample_rate == 22050);
+    /* Verify exact resampling speed: at 48000 Hz output, 4 samples of 22050 Hz BGM advances by ~1.8375 samples */
+    audio.sample_rate = 48000;
+    audio.bgm.cursor_f = 0.0;
+    int16_t rbuf[4];
+    kr_audio_mix_s16(&audio, rbuf, 4);
+    assert(fabs(audio.bgm.cursor_f - (4.0 * 22050.0 / 48000.0)) < 0.01);
     kr_audio_unload_bgm(&audio);
     remove(wpath);
 
