@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paramsfo>
+  <param key="APP_VER">01.00</param>
+  <param key="ATTRIBUTE">0</param>
+  <param key="BOOTABLE">1</param>
+  <param key="CATEGORY">HG</param>
+  <param key="LICENSE">Kawairun 2 PS3 Port (Homebrew)</param>
+  <param key="PARENTAL_LEVEL">0</param>
+  <param key="PS3_SYSTEM_VER">01.8000</param>
+  <param key="RESOLUTION">63</param>
+  <param key="SOUND_FORMAT">279</param>
+  <param key="TITLE">Kawairun 2</param>
+  <param key="TITLE_ID">KR2P00001</param>
+  <param key="VERSION">01.00</param>
+</paramsfo>

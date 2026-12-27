@@ -1,0 +1,40 @@
+name: Build Kawairun 2 PS3 PKG
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'KawaiRun2PS3/**'
+      - '.github/workflows/build-kr2-ps3.yml'
+  workflow_dispatch:
+
+jobs:
+  build-ps3:
+    runs-on: ubuntu-latest
+    container:
+      image: hldtux/ps3dev:latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run host C99 unit tests
+        run: |
+          cd KawaiRun2PS3
+          gcc -Wall -Wextra -Werror -O2 -std=c99 -Iinclude tests/test_kr.c src/kr_input.c src/kr_sim.c src/kr_menu.c -lm -o /tmp/test_kr
+          /tmp/test_kr
+
+      - name: Build ELF, SELF & NPDRM PKG
+        run: |
+          cd KawaiRun2PS3
+          make -j$(nproc)
+          make pkg
+          ls -lh *.elf *.self *.pkg
+
+      - name: Upload PS3 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kawairun2-ps3-m1
+          path: |
+            KawaiRun2PS3/*.elf
+            KawaiRun2PS3/*.self
+            KawaiRun2PS3/*.pkg
