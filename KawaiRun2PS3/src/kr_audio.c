@@ -88,8 +88,7 @@ void kr_audio_unload_bgm(KrAudioEngine *eng) {
     audio_unlock();
 }
 
-int kr_audio_load_bgm_wav(KrAudioEngine *eng, const char *path) {
-    if (!eng || !path) return -1;
+static int load_wav_mono_s16(const char *path, int16_t **out_pcm, int *out_samples, int *out_sr) {
     FILE *fp = fopen(path, "rb");
     if (!fp) return -1;
 
@@ -111,7 +110,7 @@ int kr_audio_load_bgm_wav(KrAudioEngine *eng, const char *path) {
         if (memcmp(ch, "fmt ", 4) == 0 && sz >= 16) {
             uint8_t fmt[16];
             if (fread(fmt, 1, 16, fp) != 16) break;
-            if (rd_le16(fmt) != 1) { fclose(fp); return -1; } /* PCM only */
+            if (rd_le16(fmt) != 1) { fclose(fp); return -1; }
             channels = (int)rd_le16(fmt + 2);
             sample_rate = (int)rd_le32(fmt + 4);
             bits = (int)rd_le16(fmt + 14);
@@ -132,22 +131,12 @@ int kr_audio_load_bgm_wav(KrAudioEngine *eng, const char *path) {
 
     uint32_t frame_bytes = (uint32_t)(channels * 2);
     uint32_t total_frames = data_size / frame_bytes;
-    if (total_frames == 0) {
-        fclose(fp);
-        return -1;
-    }
-    /* Cap to 8M mono samples (~16 MB RAM) for PS3 safety */
-    if (total_frames > 8u * 1024u * 1024u) {
-        total_frames = 8u * 1024u * 1024u;
-    }
+    if (total_frames == 0) { fclose(fp); return -1; }
+    if (total_frames > 8u * 1024u * 1024u) total_frames = 8u * 1024u * 1024u;
 
     int16_t *pcm = (int16_t *)malloc((size_t)total_frames * sizeof(int16_t));
-    if (!pcm) {
-        fclose(fp);
-        return -1;
-    }
+    if (!pcm) { fclose(fp); return -1; }
 
-    /* Stream-read in small chunks so we never double-allocate the whole file in RAM */
     fseek(fp, data_pos, SEEK_SET);
     uint8_t io_buf[4096];
     uint32_t out_idx = 0;
@@ -169,24 +158,56 @@ int kr_audio_load_bgm_wav(KrAudioEngine *eng, const char *path) {
         }
     }
     fclose(fp);
+    if (out_idx == 0) { free(pcm); return -1; }
+    *out_pcm = pcm;
+    *out_samples = (int)out_idx;
+    *out_sr = sample_rate;
+    return 0;
+}
 
-    if (out_idx == 0) {
-        free(pcm);
-        return -1;
-    }
+int kr_audio_load_bgm_wav(KrAudioEngine *eng, const char *path) {
+    if (!eng || !path) return -1;
+    int16_t *pcm = NULL;
+    int n = 0, sr = 0;
+    if (load_wav_mono_s16(path, &pcm, &n, &sr) != 0) return -1;
 
-    /* Swap buffer safely under the SDL audio device lock */
     audio_lock();
     bgm_free_locked(eng);
     eng->bgm.pcm = pcm;
-    eng->bgm.num_samples = (int)out_idx;
-    eng->bgm.sample_rate = sample_rate;
+    eng->bgm.num_samples = n;
+    eng->bgm.sample_rate = sr;
     eng->bgm.cursor_f = 0.0;
     eng->bgm.cursor = 0;
     eng->bgm.volume = 0.50f;
     eng->bgm.loaded = 1;
     audio_unlock();
     return 0;
+}
+
+int kr_audio_load_sfx_wav(KrAudioEngine *eng, KrSfxId id, const char *path) {
+    if (!eng || !path || id < 0 || id >= KR_SFX_COUNT) return -1;
+    int16_t *pcm = NULL;
+    int n = 0, sr = 0;
+    if (load_wav_mono_s16(path, &pcm, &n, &sr) != 0) return -1;
+
+    audio_lock();
+    if (eng->sfx_clips[id].pcm) free(eng->sfx_clips[id].pcm);
+    eng->sfx_clips[id].pcm = pcm;
+    eng->sfx_clips[id].num_samples = n;
+    eng->sfx_clips[id].sample_rate = sr;
+    eng->sfx_clips[id].loaded = 1;
+    audio_unlock();
+    return 0;
+}
+
+void kr_audio_unload_sfx(KrAudioEngine *eng) {
+    if (!eng) return;
+    audio_lock();
+    for (int i = 0; i < KR_SFX_COUNT; i++) {
+        if (eng->sfx_clips[i].pcm) free(eng->sfx_clips[i].pcm);
+        memset(&eng->sfx_clips[i], 0, sizeof(eng->sfx_clips[i]));
+    }
+    audio_unlock();
 }
 
 void kr_audio_play(KrAudioEngine *eng, KrSfxId id) {
@@ -212,6 +233,13 @@ void kr_audio_play(KrAudioEngine *eng, KrSfxId id) {
     memset(v, 0, sizeof(*v));
     v->active = 1;
     v->id = id;
+    if (eng->sfx_clips[id].loaded && eng->sfx_clips[id].pcm && eng->sfx_clips[id].num_samples > 0) {
+        v->use_clip = 1;
+        v->clip_pos = 0.0;
+        v->volume = 0.85f;
+        audio_unlock();
+        return;
+    }
 
     switch (id) {
         case KR_SFX_JUMP:      v->freq_start = 260.0f; v->freq_end = 620.0f; v->duration = 0.14f; v->volume = 0.55f; v->wave = 0; break;
@@ -248,6 +276,26 @@ void kr_audio_mix_s16(KrAudioEngine *eng, int16_t *out, int samples) {
         for (int vi = 0; vi < KR_MAX_VOICES; vi++) {
             KrVoice *v = &eng->voices[vi];
             if (!v->active) continue;
+
+            if (v->use_clip && v->id >= 0 && v->id < KR_SFX_COUNT) {
+                KrSfxClip *cl = &eng->sfx_clips[v->id];
+                if (!cl->loaded || !cl->pcm || cl->num_samples <= 0) {
+                    v->active = 0;
+                    continue;
+                }
+                int idx0 = (int)v->clip_pos;
+                if (idx0 >= cl->num_samples) {
+                    v->active = 0;
+                    continue;
+                }
+                int idx1 = (idx0 + 1 < cl->num_samples) ? (idx0 + 1) : idx0;
+                float frac = (float)(v->clip_pos - (double)idx0);
+                float s0 = (float)cl->pcm[idx0] / 32768.0f;
+                float s1 = (float)cl->pcm[idx1] / 32768.0f;
+                mix += (s0 + (s1 - s0) * frac) * v->volume;
+                v->clip_pos += (double)cl->sample_rate / (double)out_sr;
+                continue;
+            }
 
             float t = v->elapsed / v->duration;
             if (t >= 1.0f) {
@@ -324,6 +372,10 @@ void kr_audio_stop_sdl(KrAudioEngine *eng) {
     if (g_dev != 0) {
         SDL_LockAudioDevice(g_dev);
         bgm_free_locked(eng);
+        for (int i = 0; i < KR_SFX_COUNT; i++) {
+            if (eng->sfx_clips[i].pcm) free(eng->sfx_clips[i].pcm);
+            memset(&eng->sfx_clips[i], 0, sizeof(eng->sfx_clips[i]));
+        }
         SDL_UnlockAudioDevice(g_dev);
         SDL_CloseAudioDevice(g_dev);
         g_dev = 0;
@@ -331,4 +383,5 @@ void kr_audio_stop_sdl(KrAudioEngine *eng) {
     }
 #endif
     kr_audio_unload_bgm(eng);
+    kr_audio_unload_sfx(eng);
 }

@@ -71,27 +71,43 @@ jobs:
           PY
           ls -lh KawaiRun2PS3/pkgfiles/music/ || true
 
-      - name: Extract real SWF artwork from LegacyHazardAssets.bin
+      - name: Extract real SWF artwork, AI icons & real MP3 SFX
         run: |
-          mkdir -p KawaiRun2PS3/pkgfiles/gfx
+          mkdir -p KawaiRun2PS3/pkgfiles/gfx KawaiRun2PS3/pkgfiles/sfx /tmp/kr2_sfx
           python3 - <<'PY'
-          import urllib.request, zlib, struct
-          url = "https://kawairun2.puzzlebest.tech/play/assets/swf/bin/LegacyHazardAssets.bin"
-          req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+          import urllib.request, zlib, struct, subprocess, shutil
+          base = "https://kawairun2.puzzlebest.tech/play/assets/swf/bin"
+          req = urllib.request.Request(f"{base}/LegacyHazardAssets.bin", headers={"User-Agent": "Mozilla/5.0"})
           with urllib.request.urlopen(req, timeout=30) as r:
               d = r.read()
           raw = d[:8] + zlib.decompress(d[8:])
           nbits = raw[8] >> 3
           rect_bytes = (5 + nbits * 4 + 7) // 8
           pos = 8 + rect_bytes + 4
-          want = {
+          want_gfx = {
               155: "menu_sky.jpg",
               258: "bg_forest.jpg",
               300: "bg_graveyard.jpg",
               373: "bg_snow.jpg",
               686: "credits_board.jpg",
           }
-          got = 0
+          want_sfx = {
+              6:   "jump.wav",
+              856: "slide.wav",
+              860: "coin.wav",
+              857: "powerup.wav",
+              1:   "hit.wav",
+              865: "dash.wav",
+              867: "countdown.wav",
+              868: "go.wav",
+              869: "menu_move.wav",
+              864: "menu_ok.wav",
+              2:   "win.wav",
+              187: "lose.wav",
+          }
+          got_gfx = 0
+          got_sfx = 0
+          has_ffmpeg = shutil.which("ffmpeg") is not None
           while pos + 2 <= len(raw):
               tc = struct.unpack_from("<H", raw, pos)[0]; pos += 2
               tag = tc >> 6
@@ -101,27 +117,78 @@ jobs:
               body = raw[pos:pos+ln]; pos += ln
               if tag == 21:
                   cid = struct.unpack_from("<H", body, 0)[0]
-                  if cid in want:
+                  if cid in want_gfx:
                       img = body[2:]
                       if img[:4] == b"\xff\xd9\xff\xd8": img = img[4:]
-                      with open(f"KawaiRun2PS3/pkgfiles/gfx/{want[cid]}", "wb") as f:
+                      with open(f"KawaiRun2PS3/pkgfiles/gfx/{want_gfx[cid]}", "wb") as f:
                           f.write(img)
-                      print(f"Extracted {want[cid]}: {len(img)//1024} KB")
-                      got += 1
+                      got_gfx += 1
               elif tag == 35:
                   cid = struct.unpack_from("<H", body, 0)[0]
-                  if cid in want:
+                  if cid in want_gfx:
                       aoff = struct.unpack_from("<I", body, 2)[0]
                       img = body[6:6+aoff]
                       if img[:4] == b"\xff\xd9\xff\xd8": img = img[4:]
-                      with open(f"KawaiRun2PS3/pkgfiles/gfx/{want[cid]}", "wb") as f:
+                      with open(f"KawaiRun2PS3/pkgfiles/gfx/{want_gfx[cid]}", "wb") as f:
                           f.write(img)
-                      print(f"Extracted {want[cid]}: {len(img)//1024} KB")
-                      got += 1
+                      got_gfx += 1
+              elif tag == 14 and has_ffmpeg:
+                  cid = struct.unpack_from("<H", body, 0)[0]
+                  if cid in want_sfx and (body[2] >> 4) == 2:
+                      mp3 = f"/tmp/kr2_sfx/{cid}.mp3"
+                      wav = f"KawaiRun2PS3/pkgfiles/sfx/{want_sfx[cid]}"
+                      with open(mp3, "wb") as f:
+                          f.write(body[9:])
+                      subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp3,
+                                      "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav], check=False)
+                      got_sfx += 1
               if tag == 0: break
-          print(f"Total real SWF artworks extracted: {got}/5")
+
+          def write_png_rgba(path, w, h, rgba_bytes):
+              def chunk(ct, data):
+                  c = ct + data
+                  return struct.pack(">I", len(data)) + c + struct.pack(">I", zlib.crc32(c) & 0xFFFFFFFF)
+              buf = bytearray()
+              stride = w * 4
+              for y in range(h):
+                  buf.append(0)
+                  buf.extend(rgba_bytes[y*stride:(y+1)*stride])
+              ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
+              with open(path, "wb") as f:
+                  f.write(b"\x89PNG\r\n\x1a\n")
+                  f.write(chunk(b"IHDR", ihdr))
+                  f.write(chunk(b"IDAT", zlib.compress(bytes(buf), 6)))
+                  f.write(chunk(b"IEND", b""))
+
+          icons = [
+              ("AIBeeIcon.bin",      "ai_bee_icon.png",   128, 128),
+              ("AIGhostIcon.bin",    "ai_ghost_icon.png", 128, 128),
+              ("AIBeeWarning.bin",   "ai_bee_warn.png",   160,  90),
+              ("AIGhostWarning.bin", "ai_ghost_warn.png", 160,  90),
+          ]
+          for src_bin, dst_png, tw, th in icons:
+              r2 = urllib.request.Request(f"{base}/{src_bin}", headers={"User-Agent": "Mozilla/5.0"})
+              with urllib.request.urlopen(r2, timeout=30) as resp:
+                  raw_i = zlib.decompress(resp.read())
+              w, h = struct.unpack_from(">II", raw_i, 0)
+              px = memoryview(raw_i)[8:]
+              out = bytearray(tw * th * 4)
+              for y in range(th):
+                  sy = (y * h) // th
+                  for x in range(tw):
+                      sx = (x * w) // tw
+                      si = (sy * w + sx) * 4
+                      di = (y * tw + x) * 4
+                      # Exact ARGB -> RGBA swap (Flash BitmapData.getPixels format)
+                      out[di + 0] = px[si + 1]
+                      out[di + 1] = px[si + 2]
+                      out[di + 2] = px[si + 3]
+                      out[di + 3] = px[si + 0]
+              write_png_rgba(f"KawaiRun2PS3/pkgfiles/gfx/{dst_png}", tw, th, out)
+              got_gfx += 1
+          print(f"Total real assets: gfx={got_gfx}/9 sfx={got_sfx}/12 (ffmpeg={has_ffmpeg})")
           PY
-          ls -lh KawaiRun2PS3/pkgfiles/gfx/
+          ls -lh KawaiRun2PS3/pkgfiles/gfx/ KawaiRun2PS3/pkgfiles/sfx/ || true
 
       - name: Build ELF, SELF & NPDRM PKG
         run: |
@@ -133,7 +200,7 @@ jobs:
       - name: Upload PS3 artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: kawairun2-ps3-v200
+          name: kawairun2-ps3-v210
           path: |
             KawaiRun2PS3/*.elf
             KawaiRun2PS3/*.self

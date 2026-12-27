@@ -254,7 +254,7 @@ static void render_main_menu(SDL_Renderer *r, const KrMenu *menu, const KrInputS
 
     /* Top status strip */
     char pstat[64];
-    snprintf(pstat, sizeof(pstat), "P1:%s  P2:%s   V2.0.0",
+    snprintf(pstat, sizeof(pstat), "P1:%s  P2:%s   V2.1.0",
              input->state[0].connected ? "ON" : "OFF",
              input->state[1].connected ? "ON" : "OFF");
     draw_rect(r, 890, 18, 360, 38, 22, 34, 56, 255);
@@ -482,16 +482,33 @@ static void render_game(SDL_Renderer *r, const KrSim *sim, const KrInputSystem *
             draw_text(r, KR_SCREEN_W - 31, ey - 8, 2, "!", 255, 245, 160);
             continue;
         }
+        if (ex > KR_SCREEN_W - 10 && ex < KR_SCREEN_W + 260) {
+            const KrImage *wn = (en->type == KR_ENEMY_BEE) ? &g_assets.ai_bee_warn : &g_assets.ai_ghost_warn;
+            if (wn->loaded) {
+                kr_image_blit_scaled(wn, g_fb, KR_SCREEN_W, KR_SCREEN_H,
+                                     KR_SCREEN_W - 136, ey - 32, 128, 72);
+            }
+        }
         if (ex < -40 || ex > KR_SCREEN_W + 40) continue;
         if (en->type == KR_ENEMY_BEE) {
-            draw_rect(r, ex - 16, ey - 10, 32, 20, 250, 210, 48, 255);
-            draw_rect(r, ex - 8, ey - 10, 6, 20, 28, 28, 32, 255);
-            draw_rect(r, ex + 4, ey - 10, 6, 20, 28, 28, 32, 255);
-            draw_rect(r, ex - 6, ey - 18, 12, 8, 225, 240, 255, 255);
+            if (g_assets.ai_bee_icon.loaded) {
+                kr_image_blit_scaled(&g_assets.ai_bee_icon, g_fb, KR_SCREEN_W, KR_SCREEN_H,
+                                     ex - 26, ey - 26, 52, 52);
+            } else {
+                draw_rect(r, ex - 16, ey - 10, 32, 20, 250, 210, 48, 255);
+                draw_rect(r, ex - 8, ey - 10, 6, 20, 28, 28, 32, 255);
+                draw_rect(r, ex + 4, ey - 10, 6, 20, 28, 28, 32, 255);
+                draw_rect(r, ex - 6, ey - 18, 12, 8, 225, 240, 255, 255);
+            }
         } else {
-            draw_rect(r, ex - 14, ey - 16, 28, 32, 220, 235, 255, 255);
-            draw_rect(r, ex - 8, ey - 8, 5, 5, 30, 36, 62, 255);
-            draw_rect(r, ex + 3, ey - 8, 5, 5, 30, 36, 62, 255);
+            if (g_assets.ai_ghost_icon.loaded) {
+                kr_image_blit_scaled(&g_assets.ai_ghost_icon, g_fb, KR_SCREEN_W, KR_SCREEN_H,
+                                     ex - 28, ey - 28, 56, 56);
+            } else {
+                draw_rect(r, ex - 14, ey - 16, 28, 32, 220, 235, 255, 255);
+                draw_rect(r, ex - 8, ey - 8, 5, 5, 30, 36, 62, 255);
+                draw_rect(r, ex + 3, ey - 8, 5, 5, 30, 36, 62, 255);
+            }
         }
     }
 
@@ -802,8 +819,33 @@ int main(int argc, char **argv) {
     {
         int gfx_n = kr_assets_load_all(&g_assets, KR_GFX_DIR);
         char gmsg[64];
-        snprintf(gmsg, sizeof(gmsg), "[KR2] Loaded %d/5 real SWF artwork JPEGs", gfx_n);
+        snprintf(gmsg, sizeof(gmsg), "[KR2] Loaded %d/9 real SWF artwork files", gfx_n);
         log_msg(gmsg);
+    }
+    {
+        static const struct { KrSfxId id; const char *fn; } sfx_map[] = {
+            { KR_SFX_JUMP,      "jump.wav" },
+            { KR_SFX_SLIDE,     "slide.wav" },
+            { KR_SFX_COIN,      "coin.wav" },
+            { KR_SFX_POWERUP,   "powerup.wav" },
+            { KR_SFX_HIT,       "hit.wav" },
+            { KR_SFX_DASH,      "dash.wav" },
+            { KR_SFX_COUNTDOWN, "countdown.wav" },
+            { KR_SFX_GO,        "go.wav" },
+            { KR_SFX_MENU_MOVE, "menu_move.wav" },
+            { KR_SFX_MENU_OK,   "menu_ok.wav" },
+            { KR_SFX_WIN,       "win.wav" },
+            { KR_SFX_LOSE,      "lose.wav" }
+        };
+        int sfx_n = 0;
+        char sp[160];
+        for (size_t i = 0; i < sizeof(sfx_map) / sizeof(sfx_map[0]); i++) {
+            snprintf(sp, sizeof(sp), "%s/%s", KR_SFX_DIR, sfx_map[i].fn);
+            if (kr_audio_load_sfx_wav(&audio, sfx_map[i].id, sp) == 0) sfx_n++;
+        }
+        char smsg[64];
+        snprintf(smsg, sizeof(smsg), "[KR2] Loaded %d/12 real SWF SFX WAVs", sfx_n);
+        log_msg(smsg);
     }
     kr_audio_start_sdl(&audio);
     kr_save_init(&save);

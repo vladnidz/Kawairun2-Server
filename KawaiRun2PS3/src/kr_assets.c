@@ -136,6 +136,18 @@ int kr_assets_load_all(KrAssets *a, const char *gfx_dir) {
     snprintf(path, sizeof(path), "%s/credits_board.jpg", gfx_dir);
     if (kr_image_load(&a->credits_board, path) == 0) count++;
 
+    snprintf(path, sizeof(path), "%s/ai_bee_icon.png", gfx_dir);
+    if (kr_image_load(&a->ai_bee_icon, path) == 0) count++;
+
+    snprintf(path, sizeof(path), "%s/ai_ghost_icon.png", gfx_dir);
+    if (kr_image_load(&a->ai_ghost_icon, path) == 0) count++;
+
+    snprintf(path, sizeof(path), "%s/ai_bee_warn.png", gfx_dir);
+    if (kr_image_load(&a->ai_bee_warn, path) == 0) count++;
+
+    snprintf(path, sizeof(path), "%s/ai_ghost_warn.png", gfx_dir);
+    if (kr_image_load(&a->ai_ghost_warn, path) == 0) count++;
+
     return count;
 }
 
@@ -146,4 +158,8 @@ void kr_assets_free_all(KrAssets *a) {
     kr_image_free(&a->bg_graveyard);
     kr_image_free(&a->bg_snow);
     kr_image_free(&a->credits_board);
+    kr_image_free(&a->ai_bee_icon);
+    kr_image_free(&a->ai_ghost_icon);
+    kr_image_free(&a->ai_bee_warn);
+    kr_image_free(&a->ai_ghost_warn);
 }

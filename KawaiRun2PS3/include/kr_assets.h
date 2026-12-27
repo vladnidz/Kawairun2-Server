@@ -18,6 +18,10 @@ typedef struct {
     KrImage bg_graveyard;  /* Real hand-drawn graveyard (bmp_300.jpg) */
     KrImage bg_snow;       /* Real hand-drawn snow pines (bmp_373.jpg) */
     KrImage credits_board; /* Real wooden Story & Credits board (bmp_686_j3.jpg) */
+    KrImage ai_bee_icon;   /* Real AIBeeIcon.bin PNG (ARGB->RGBA) */
+    KrImage ai_ghost_icon; /* Real AIGhostIcon.bin PNG (ARGB->RGBA) */
+    KrImage ai_bee_warn;   /* Real AIBeeWarning.bin PNG (ARGB->RGBA) */
+    KrImage ai_ghost_warn; /* Real AIGhostWarning.bin PNG (ARGB->RGBA) */
 } KrAssets;
 
 int  kr_image_load(KrImage *img, const char *path);
