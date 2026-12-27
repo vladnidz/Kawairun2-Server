@@ -232,6 +232,22 @@ size_t kr_sfs_build_give_coins(uint8_t *out, size_t out_cap, const char *target_
     return kr_sfs_build_frame(out, out_cap, body, w.len);
 }
 
+size_t kr_sfs_build_email_verify(uint8_t *out, size_t out_cap, const char *cmd, const char *value) {
+    uint8_t body[256];
+    KrSfsWriter w;
+    kr_sfs_writer_init(&w, body, sizeof(body));
+    kr_sfs_write_i16(&w, 3);
+    kr_sfs_write_key_byte(&w, "c", SFS_CTRL_EXTENSION);
+    kr_sfs_write_key_short(&w, "a", SFS_ACT_EXT_REQ);
+    kr_sfs_write_key_obj_header(&w, "p", 3);
+    kr_sfs_write_key_str(&w, "c", cmd ? cmd : "RequestEmailVerify");
+    kr_sfs_write_key_int(&w, "r", -1);
+    kr_sfs_write_key_obj_header(&w, "p", 1);
+    kr_sfs_write_key_str(&w, "value", value ? value : "");
+    if (w.overflow) return 0;
+    return kr_sfs_build_frame(out, out_cap, body, w.len);
+}
+
 /* Exact GameRoomExtension.java UserVariable: deathStatus = "respawnScreenFail" */
 size_t kr_sfs_build_death_status(uint8_t *out, size_t out_cap, const char *status) {
     uint8_t body[256];

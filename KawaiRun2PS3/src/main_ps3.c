@@ -1061,7 +1061,7 @@ int main(int argc, char **argv) {
                 render_controls(ren, &menu, &input);
             } else {
                 render_info_screen(ren, &input,
-                    "KAWAIRUN 2 PS3 PORT - V0.5.0",
+                    "KAWAIRUN 2 PS3 PORT - V1.0.0",
                     "ATOMIC PS3 HDD SAVE (.BAK + CHECKSUM) + SKIN STORE",
                     "REGISTERED LOGIN (OSK) + CLOUD SYNC + 2V2 AVATARS",
                     "AUDIO SFX + 5 BIOMES + POWERUPS + AI ENEMIES");

@@ -206,6 +206,8 @@ static void test_audio_and_uservars(void) {
     assert(n_sk > 25 && buf[0] == 0x80);
     size_t n_gc = kr_sfs_build_give_coins(buf, sizeof(buf), "friend1", 50);
     assert(n_gc > 25 && buf[0] == 0x80);
+    size_t n_ev = kr_sfs_build_email_verify(buf, sizeof(buf), "RequestEmailVerify", "test@example.com");
+    assert(n_ev > 30 && buf[0] == 0x80);
 
     KrSim sim;
     kr_sim_init(&sim, 1);

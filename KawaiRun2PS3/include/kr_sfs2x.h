@@ -122,6 +122,7 @@ size_t kr_sfs_build_ext_req(uint8_t *out, size_t out_cap, const char *cmd, int r
 size_t kr_sfs_build_create_account(uint8_t *out, size_t out_cap, const char *user, const char *pass);
 size_t kr_sfs_build_skin_req(uint8_t *out, size_t out_cap, const char *cmd, int skin_id);
 size_t kr_sfs_build_give_coins(uint8_t *out, size_t out_cap, const char *target_user, int amount);
+size_t kr_sfs_build_email_verify(uint8_t *out, size_t out_cap, const char *cmd, const char *value);
 /* Exact GameRoomExtension.java UserVariables: deathStatus="respawnScreenFail" / messageString={message:...} */
 size_t kr_sfs_build_death_status(uint8_t *out, size_t out_cap, const char *status);
 size_t kr_sfs_build_msg_var(uint8_t *out, size_t out_cap, const char *message);

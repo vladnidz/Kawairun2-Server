@@ -1,4 +1,4 @@
-# KawaiRun2PS3 (`v0.9.0`)
+# KawaiRun2PS3 (`v1.0.0`)
 
 Native PlayStation 3 (PSL1GHT + SDL2) port of **Kawairun 2**.
 
