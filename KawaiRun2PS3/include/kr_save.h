@@ -7,8 +7,9 @@
 #define KR_SAVE_PATH     KR_SAVE_DIR "/save.cfg"
 #define KR_SAVE_BAK_PATH KR_SAVE_DIR "/save.cfg.bak"
 #define KR_SAVE_TMP_PATH KR_SAVE_DIR "/save.cfg.tmp"
-#define KR_SAVE_VERSION  2
+#define KR_SAVE_VERSION  3
 #define KR_SKIN_COUNT    6
+#define KR_MAX_FRIENDS   6
 
 typedef struct {
     const char *name;
@@ -31,6 +32,8 @@ typedef struct {
     int part_hat;           /* 0=NONE, 1=CAP, 2=CROWN, 3=NINJA, 4=HALO */
     int part_shoes;         /* 0=DARK, 1=RED, 2=GOLD, 3=CYAN */
     uint32_t unlocked_mask; /* bit i = skin i unlocked */
+    char friends[KR_MAX_FRIENDS][24];
+    int friends_count;
     int audio_muted;
     uint32_t checksum;      /* simple FNV-1a integrity check */
     int recovered_from_bak; /* 1 if loaded from .bak fallback */
@@ -46,6 +49,8 @@ int  kr_save_write_atomic(const KrSaveData *s, const char *path, const char *bak
 int  kr_save_write(const KrSaveData *s, const char *path);
 void kr_save_record_match(KrSaveData *s, int coins_earned, int distance, int biome_idx, int jumps, int won);
 int  kr_save_buy_or_equip_skin(KrSaveData *s, int skin_idx);
+int  kr_save_add_friend(KrSaveData *s, const char *name);
+int  kr_save_import_cloud_bytes(KrSaveData *s, const uint8_t *data, int len);
 const KrSkinDef *kr_skin_get(int idx);
 
 #endif /* KR_SAVE_H */

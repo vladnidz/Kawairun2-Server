@@ -794,7 +794,10 @@ int main(int argc, char **argv) {
                     fwrite(sevt.save_bytes, 1, sevt.save_len, cf);
                     fclose(cf);
                 }
-                log_msg("[KR2] Cloud SaveRecieve persisted to cloud_save.bin");
+                if (kr_save_import_cloud_bytes(&save, sevt.save_bytes, (int)sevt.save_len)) {
+                    kr_save_write_atomic(&save, KR_SAVE_PATH, KR_SAVE_BAK_PATH);
+                }
+                log_msg("[KR2] Cloud SaveRecieve persisted & merged");
             } else if (sevt.type == KR_SFS_EVT_USER_ORDER) {
                 sim.remote_count = sevt.user_order_count;
                 for (int i = 0; i < sevt.user_order_count && i < 4; i++) {
@@ -858,6 +861,8 @@ int main(int argc, char **argv) {
                 kr_sfs_client_create_account(&sfs, auth_user, osk.text);
                 kr_audio_play(&audio, KR_SFX_MENU_OK);
             } else if (ores == 1 && osk.purpose == KR_OSK_PURPOSE_GIFT_USER && osk.text[0]) {
+                kr_save_add_friend(&save, osk.text);
+                kr_save_write_atomic(&save, KR_SAVE_PATH, KR_SAVE_BAK_PATH);
                 kr_sfs_client_give_coins(&sfs, osk.text, 10);
                 kr_audio_play(&audio, KR_SFX_COIN);
             } else if (ores != 0) {

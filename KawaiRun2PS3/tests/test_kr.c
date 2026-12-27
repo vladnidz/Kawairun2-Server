@@ -287,6 +287,13 @@ static void test_osk_and_save(void) {
     assert(kr_save_load_safe(&ld, p_main, p_bak) == 1);
     assert(ld.recovered_from_bak == 1 && ld.total_coins == 5);
     remove(p_main); remove(p_bak);
+
+    /* Friends list + cloud_save.bin merge */
+    assert(kr_save_add_friend(&sv, "alice") == 1);
+    assert(kr_save_add_friend(&sv, "alice") == 0); /* duplicate rejected */
+    const char *cloud_kv = "coins=250\nbest=4200\nwins=7\n";
+    assert(kr_save_import_cloud_bytes(&sv, (const uint8_t *)cloud_kv, (int)strlen(cloud_kv)) == 1);
+    assert(sv.total_coins == 250 && sv.best_distance == 4200 && sv.wins == 7);
     printf("PASS: test_osk_and_save\n");
 }
 

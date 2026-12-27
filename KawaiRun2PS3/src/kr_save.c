@@ -78,6 +78,42 @@ int kr_save_buy_or_equip_skin(KrSaveData *s, int skin_idx) {
     return 0;
 }
 
+/* Returns 1 if added, 0 if full/duplicate/empty */
+int kr_save_add_friend(KrSaveData *s, const char *name) {
+    if (!s || !name || !name[0]) return 0;
+    if (s->friends_count >= KR_MAX_FRIENDS) return 0;
+    for (int i = 0; i < s->friends_count; i++) {
+        if (strcmp(s->friends[i], name) == 0) return 0;
+    }
+    snprintf(s->friends[s->friends_count], sizeof(s->friends[0]), "%.23s", name);
+    s->friends_count++;
+    s->checksum = kr_save_compute_checksum(s);
+    return 1;
+}
+
+/* Safely merges plain key=value fields from cloud SaveRecieve if present */
+int kr_save_import_cloud_bytes(KrSaveData *s, const uint8_t *data, int len) {
+    if (!s || !data || len <= 0) return 0;
+    char buf[513];
+    int copy = (len < 512) ? len : 512;
+    memcpy(buf, data, (size_t)copy);
+    buf[copy] = '\0';
+    int merged = 0;
+    char *p = buf;
+    while (p && *p) {
+        char *nl = strchr(p, '\n');
+        if (nl) *nl = '\0';
+        int v = 0;
+        if (sscanf(p, "coins=%d", &v) == 1 && v > s->total_coins) { s->total_coins = v; merged = 1; }
+        else if (sscanf(p, "best=%d", &v) == 1 && v > s->best_distance) { s->best_distance = v; merged = 1; }
+        else if (sscanf(p, "wins=%d", &v) == 1 && v > s->wins) { s->wins = v; merged = 1; }
+        else if (sscanf(p, "losses=%d", &v) == 1 && v > s->losses) { s->losses = v; merged = 1; }
+        p = nl ? (nl + 1) : NULL;
+    }
+    if (merged) s->checksum = kr_save_compute_checksum(s);
+    return merged;
+}
+
 static void ensure_parent_dir(const char *path) {
     char dir[256];
     snprintf(dir, sizeof(dir), "%s", path);
@@ -126,6 +162,9 @@ int kr_save_write(const KrSaveData *s, const char *path) {
     fprintf(fp, "shoes=%d\n", s->part_shoes);
     fprintf(fp, "unlocked=%u\n", s->unlocked_mask | 1u);
     fprintf(fp, "muted=%d\n", s->audio_muted ? 1 : 0);
+    for (int i = 0; i < s->friends_count && i < KR_MAX_FRIENDS; i++) {
+        fprintf(fp, "friend=%s\n", s->friends[i]);
+    }
     fprintf(fp, "checksum=%u\n", csum);
     fflush(fp);
     int rc = fclose(fp);
@@ -199,6 +238,9 @@ int kr_save_load(KrSaveData *s, const char *path) {
             tmp.unlocked_mask = u | 1u; got_any = 1;
         } else if (sscanf(line, "muted=%d", &v) == 1) {
             tmp.audio_muted = v ? 1 : 0; got_any = 1;
+        } else if (strncmp(line, "friend=", 7) == 0 && tmp.friends_count < KR_MAX_FRIENDS) {
+            snprintf(tmp.friends[tmp.friends_count++], sizeof(tmp.friends[0]), "%.23s", line + 7);
+            got_any = 1;
         } else if (sscanf(line, "checksum=%u", &u) == 1) {
             has_checksum = 1;
             file_csum = u;
